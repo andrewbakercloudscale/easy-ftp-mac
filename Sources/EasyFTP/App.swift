@@ -134,6 +134,11 @@ struct AppCommands: Commands {
                 .disabled(!(app.selected?.state.isConnected ?? false))
                 .shortcut(.folderSync)
             Divider()
+            Button("Mirror Mac → Host…") { if let ws = app.selected { app.mirror(ws, .toHost) } }
+                .disabled(!(app.selected?.state.isConnected ?? false))
+            Button("Mirror Host → Mac…") { if let ws = app.selected { app.mirror(ws, .toMac) } }
+                .disabled(!(app.selected?.state.isConnected ?? false))
+            Divider()
             Button("Add / Remove Favourite") {
                 if let ws = app.selected { app.toggleFavorite(in: ws, side: ws.focused) }
             }

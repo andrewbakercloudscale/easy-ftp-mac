@@ -56,6 +56,12 @@ enum Pref {
     static let temporaryUploadNames = "temporaryUploadNames"
     /// Compare SHA-256 with the host after each SSH transfer. On by default.
     static let verifyChecksums = "verifyChecksums"
+    /// Mirroring: which kinds of change run without review. New is automatic by default.
+    static let mirrorAutoNew = "mirrorAutoNew"
+    static let mirrorAutoUpdated = "mirrorAutoUpdated"
+    static let mirrorAutoDeleted = "mirrorAutoDeleted"
+    /// Names a mirror ignores, one pattern a line or comma.
+    static let mirrorExcludes = "mirrorExcludes"
     /// Be Dazzled animates even when macOS Reduce Motion is on.
     static let dazzleAlwaysAnimate = "dazzleAlwaysAnimate"
     /// The animated splash when the app opens.
@@ -88,6 +94,10 @@ enum Pref {
             remoteDeleteBackupMB: 2000,
             temporaryUploadNames: true,
             verifyChecksums: true,
+            mirrorAutoNew: true,
+            mirrorAutoUpdated: false,
+            mirrorAutoDeleted: false,
+            mirrorExcludes: Mirror.defaultExcludes,
             dazzleAlwaysAnimate: false,
             showSplash: true,
         ])

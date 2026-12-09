@@ -26,6 +26,8 @@ final class Workspace: Identifiable {
     /// Folder Sync, for this tab only: below the two base folders, whatever folder one side
     /// opens, the other side opens the same relative folder. (Easy FTP 1's directory sync.)
     var folderSync = false
+    /// A mirror waiting for review.
+    var mirrorReview: MirrorReview?
     /// The pair of folders Folder Sync measures from: where both sides were when it was turned on.
     private(set) var syncBaseLocal: String?
     private(set) var syncBaseRemote: String?

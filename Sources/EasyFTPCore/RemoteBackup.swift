@@ -21,14 +21,14 @@ public enum RemoteBackup {
 
     /// A new, empty staging folder named after the host and time, e.g.
     /// "Deleted from Build server 2026-12-09 10.42.07".
-    public static func makeStagingFolder(host: String) throws -> URL {
+    public static func makeStagingFolder(host: String, prefix: String = "Deleted from") throws -> URL {
         let f = DateFormatter()
         f.locale = Locale(identifier: "en_US_POSIX")
         f.dateFormat = "yyyy-MM-dd HH.mm.ss"
         var safeHost = host.unicodeScalars.filter { !CharacterSet.controlCharacters.contains($0) && $0 != "/" && $0 != ":" }
             .map(String.init).joined()
         if safeHost.isEmpty { safeHost = "host" }
-        let dir = stagingRoot.appendingPathComponent("Deleted from \(safeHost.prefix(60)) \(f.string(from: Date()))", isDirectory: true)
+        let dir = stagingRoot.appendingPathComponent("\(prefix) \(safeHost.prefix(60)) \(f.string(from: Date()))", isDirectory: true)
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         return dir
     }

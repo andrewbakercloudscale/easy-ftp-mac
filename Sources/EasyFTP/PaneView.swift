@@ -154,6 +154,7 @@ struct PaneView: View {
             Spacer(minLength: 4)
             if isRemote && ws.state.isConnected {
                 if !compact {
+                    MirrorMenu(ws: ws)
                     FolderSyncToggle(ws: ws, tint: tint)
                 }
                 Button { ws.disconnect() } label: { Image(systemName: "eject") }

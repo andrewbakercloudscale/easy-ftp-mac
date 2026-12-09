@@ -94,6 +94,9 @@ struct WorkspaceView: View {
                 QueueView(filterProfile: nil).frame(height: 210).transition(.move(edge: .bottom))
             }
         }
+        .sheet(item: Binding(get: { ws.mirrorReview }, set: { ws.mirrorReview = $0 })) { r in
+            MirrorReviewSheet(ws: ws, review: r).buttonStyle(.house)
+        }
     }
 
     private func divider(total: CGFloat, left: CGFloat) -> some View {

@@ -57,6 +57,7 @@ It runs [install.sh](install.sh): downloads the latest release, checks its signa
   - Quick Look.
   - Tabs with a colour and tag.
   - **Folder Sync** (per tab, ⌥⌘S): below the two folders open when it is turned on, opening a folder on either side opens the same folder on the other. If it does not exist there, that pane's status bar says so for a few seconds.
+  - **Folder Mirroring** (Mirror chip in the host header, or the Go menu): make the host folder match the Mac folder, or the other way round. Changes come in three kinds, new, replaced and deleted, each reviewed and confirmed or set to run without asking in Settings → Transfers (new files run without asking by default). Anything replaced or deleted is copied to the Bin first, deletes run last and only if every copy succeeded, production hosts and large deletes are always reviewed, and an empty source folder never deletes anything.
   - `~/.ssh/config` aliases, including ProxyCommand (for example Cloudflare Access).
   - Right-click menus have icons.
 - **Favourite folders, per host:**
@@ -178,7 +179,7 @@ SKIP_TESTS=1 bash scripts/build-app.sh --zip   # also writes dist/<zip> and dist
 
 ```bash
 bash TestServers/setup.sh            # generates a throwaway CA, certificates and SSH keys; starts Docker servers
-swift test                           # 99 tests: unit, security regressions, and live protocol round trips
+swift test                           # 107 tests: unit, security regressions, and live protocol round trips
 ```
 
 Testing uses these local Docker containers only; nothing is tested against real servers. They bind to 127.0.0.1 only:
@@ -212,6 +213,8 @@ Without the servers running, the integration tests are skipped, not failed.
 | `UnixModeTests`, `PermissionsIntegrationTests` | rwx and octal forms; chmod on SFTP and FTPS; SCP-only offers none |
 | `CloudStorageTests` | S3 and WebDAV end to end: Unicode and `+&=` names, ranged reads, multipart uploads, rename, refusing to remove a non-empty folder, wrong secrets; S3 addressing and region guessing; WebDAV reply parsing |
 | `ProxyJumpTests` | ProxyJump to `ssh -J/-W`, hostile hops refused, `ProxyJump none`, ProxyCommand precedence, and an SFTP session through the jump container |
+| `MirrorPlanTests` | new, changed, extra and unchanged files; clock-skew tolerance; excludes; large-delete and missing-source guards; NFC and NFD names match |
+| `MirrorIntegrationTests` | mirroring both ways against the SFTP container: new, replaced and deleted files, Bin copies of what was replaced or deleted |
 | `FolderSyncTests` | which folders Folder Sync follows: below the base only, never `..` escapes |
 
 ## Self-hosted updates

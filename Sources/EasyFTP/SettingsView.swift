@@ -290,6 +290,10 @@ struct TransferSettings: View {
     @AppStorage(Pref.remoteDeleteBackupMB) private var backupMB = 2000
     @AppStorage(Pref.temporaryUploadNames) private var tempNames = true
     @AppStorage(Pref.verifyChecksums) private var checksums = true
+    @AppStorage(Pref.mirrorAutoNew) private var mirrorNew = true
+    @AppStorage(Pref.mirrorAutoUpdated) private var mirrorUpdated = false
+    @AppStorage(Pref.mirrorAutoDeleted) private var mirrorDeleted = false
+    @AppStorage(Pref.mirrorExcludes) private var mirrorExcludes = Mirror.defaultExcludes
 
     var body: some View {
         Form {
@@ -308,6 +312,18 @@ struct TransferSettings: View {
                      ? "On SFTP and SCP hosts with sha256sum or shasum, the host hashes its copy and Easy FTP compares it with the Mac's, before the file is renamed into place. A mismatch removes the copy and replaces nothing. FTP and FTPS have no reliable hash command, so they are checked by size."
                      : "Transfers are checked by size only. Hashing costs one extra read of the file on each side.")
                     .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            }
+            Section("Mirroring") {
+                Toggle("Copy new files and folders without asking", isOn: $mirrorNew)
+                Toggle("Replace changed files without asking", isOn: $mirrorUpdated)
+                Toggle("Delete extra files without asking", isOn: $mirrorDeleted)
+                Text("Anything a mirror replaces or deletes is copied to the Bin first, even when it runs without asking. Production hosts, and deletes of more than 50 files or a tenth of the folder, are always reviewed.")
+                    .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("Ignore these names (separate with commas or new lines; * and ? match)")
+                    TextEditor(text: $mirrorExcludes).font(.callout.monospaced()).frame(height: 70)
+                        .overlay(RoundedRectangle(cornerRadius: 5).strokeBorder(Color.primary.opacity(0.25)))
+                }
             }
             Section("Double-click") {
                 Toggle("Double-clicking files uploads or downloads them", isOn: $doubleClickTransfers)
