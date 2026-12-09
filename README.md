@@ -81,8 +81,14 @@ After the first open, updates install themselves from inside the app (About → 
 |---|---|
 | ![Home: saved hosts with tags, sorting and Grant Permissions](docs/screenshots/home.png) | ![Host editor](docs/screenshots/editor.png) |
 | Home: saved hosts with tags and sorting. Nothing connects on a single click. | Host editor: connection, sign-in, colour and tag. |
-| ![Gallery and icon views](docs/screenshots/views.png) | ![Permissions in one place](docs/screenshots/permissions.png) |
-| Gallery view on the Mac, Icons on the host. | Every macOS permission in one sheet. |
+| ![Icon view on the host](docs/screenshots/views.png) | ![Permissions in one place](docs/screenshots/permissions.png) |
+| List view on the Mac, Icons on the host (⌃⌘1–4 switch views). | Every macOS permission in one sheet. |
+| ![Folder upload: with or without subfolders](docs/screenshots/subfolders.png) | ![Remote delete with a copy to the Bin](docs/screenshots/delete.png) |
+| Folder uploads are sized first; choose subfolders or top level only. | ⌃⌫ deletes on the host, copying to the Mac's Bin first. |
+| ![Settings → Shortcuts](docs/screenshots/shortcuts.png) | ![Settings → Security: Touch ID](docs/screenshots/security.png) |
+| Every shortcut can be re-recorded, reset or exported. | Optional Touch ID before any sign-in, plus trusted host keys. |
+| ![Settings → Transfers](docs/screenshots/transfer-settings.png) | |
+| Double-click to transfer, large-transfer warning, Bin copies. | |
 
 ## Keyboard shortcuts
 

@@ -125,10 +125,13 @@ struct ConnectionCard: View {
                 Text(target == nil ? "Choose a saved host below, then press Connect. Nothing connects on a single click." :
                         "Easy FTP never connects on its own. Press Connect, Return, or double-click a host.")
                     .font(.callout).foregroundStyle(.secondary)
-                if let p = target {
-                    Button { app.connectConfirmed(p, in: ws) } label: { Label("Connect to \(p.displayName)", systemImage: "bolt.horizontal.fill") }
-                        .controlSize(.large).padding(.top, 6).keyboardShortcut(.defaultAction).buttonStyle(.housePrimary)
+                // Always laid out, so choosing a tile never moves the tiles under the
+                // pointer (that turned a double-click into two clicks on different views).
+                Button { if let p = target { app.connectConfirmed(p, in: ws) } } label: {
+                    Label(target.map { "Connect to \($0.displayName)" } ?? "Connect", systemImage: "bolt.horizontal.fill")
                 }
+                .controlSize(.large).padding(.top, 6).keyboardShortcut(.defaultAction).buttonStyle(.housePrimary)
+                .disabled(target == nil)
             }
         case .connected:
             EmptyView()

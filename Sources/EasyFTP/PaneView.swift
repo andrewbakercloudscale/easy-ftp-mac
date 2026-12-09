@@ -272,10 +272,9 @@ struct PaneView: View {
                                       set: { if !$0 { hoverShown = false } }), arrowEdge: .bottom) {
             Text(f.path)
                 .font(.system(size: 11, design: .monospaced))
-                .textSelection(.enabled)
-                .fixedSize(horizontal: false, vertical: true)
-                .frame(maxWidth: 420, alignment: .leading)
-                .padding(8)
+                .fixedSize()
+                .padding(.horizontal, 10)
+                .padding(.vertical, 6)
         }
         .contextMenu {
             Button { pane.go(f.path) } label: { Label("Open", systemImage: "folder") }
