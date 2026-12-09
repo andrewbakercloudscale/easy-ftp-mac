@@ -64,7 +64,8 @@ struct ShortcutSettings: View {
     var body: some View {
         VStack(spacing: 0) {
             HStack {
-                TextField("Search commands", text: $filter).textFieldStyle(.house).frame(maxWidth: 240)
+                TextField("Search commands", text: $filter, prompt: Text(""))
+                .housePlaceholder("Search commands", show: filter.isEmpty, inset: 8).textFieldStyle(.house).frame(maxWidth: 240)
                 Spacer()
                 Button { store.resetAll() } label: { Label("Reset All", systemImage: "arrow.counterclockwise") }
                 Menu {

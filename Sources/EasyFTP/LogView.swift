@@ -96,7 +96,8 @@ struct LogView: View {
             .fixedSize()
             HouseFieldBody { HStack(spacing: 6) {
                 Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
-                TextField("Search log", text: $search).textFieldStyle(.plain)
+                TextField("Search log", text: $search, prompt: Text(""))
+                .housePlaceholder("Search log", show: search.isEmpty, inset: 0).textFieldStyle(.plain)
                 if !search.isEmpty {
                     Button { search = "" } label: { Image(systemName: "xmark.circle.fill").foregroundStyle(.tertiary) }.buttonStyle(.plain)
                 }

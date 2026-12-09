@@ -25,7 +25,8 @@ struct ConnectionCard: View {
                             ForEach(HostSort.allCases) { Text($0.title).tag($0) }
                         }
                         .labelsHidden().controlSize(.large).fixedSize().help("Sort saved hosts")
-                        TextField("Search hosts", text: $search).textFieldStyle(.house).frame(maxWidth: 180)
+                        TextField("Search hosts", text: $search, prompt: Text(""))
+                .housePlaceholder("Search hosts", show: search.isEmpty, inset: 8).textFieldStyle(.house).frame(maxWidth: 180)
                     }
                     ForEach(groups, id: \.tag) { g in
                         if sort.byTag {
@@ -257,7 +258,8 @@ struct ManualPathView: View {
                     .font(.callout).foregroundStyle(.secondary)
                 GroupBox("Upload selected Mac files to folder") {
                     HStack {
-                        TextField("/absolute/remote/folder", text: $remoteDir).textFieldStyle(.house).font(.body.monospaced())
+                        TextField("/absolute/remote/folder", text: $remoteDir, prompt: Text(""))
+                .housePlaceholder("/absolute/remote/folder", show: remoteDir.isEmpty, inset: 8).textFieldStyle(.house).font(.body.monospaced())
                         Button("Upload") {
                             guard RemotePath.isSafePath(remoteDir) else { app.show(.warning, "Enter an absolute folder path"); return }
                             app.upload(ws, to: remoteDir)
@@ -266,7 +268,8 @@ struct ManualPathView: View {
                 }
                 GroupBox("Download a remote file to the Mac folder") {
                     HStack {
-                        TextField("/absolute/remote/file", text: $remoteFile).textFieldStyle(.house).font(.body.monospaced())
+                        TextField("/absolute/remote/file", text: $remoteFile, prompt: Text(""))
+                .housePlaceholder("/absolute/remote/file", show: remoteFile.isEmpty, inset: 8).textFieldStyle(.house).font(.body.monospaced())
                         Button("Download") {
                             guard RemotePath.isSafePath(remoteFile), RemotePath.isSafeName(RemotePath.name(remoteFile)) else { app.show(.warning, "Enter an absolute file path"); return }
                             let e = DirectoryEntry(name: RemotePath.name(remoteFile), path: remoteFile, kind: .file)

@@ -127,7 +127,8 @@ let dateFormatter: DateFormatter = {
 
 /// Easy FTP's button look. A button is never the colour of what it sits on: an ordinary button
 /// is an accent-tinted chip with an accent outline; the primary action is solid accent with
-/// white text. Hover and press darken it, disabled fades it.
+/// white text. Hover and press darken it. Disabled is a neutral grey chip with grey text at a
+/// readable strength, never a faded accent, which vanished on dark and Be Dazzled backgrounds.
 struct HouseButtonStyle: ButtonStyle {
     var prominent = false
     @Environment(\.isEnabled) private var enabled
@@ -154,17 +155,16 @@ struct HouseButtonStyle: ButtonStyle {
             configuration.label
                 .font(font)
                 .lineLimit(1)
-                .foregroundStyle(prominent ? Color.white : accent)
+                .foregroundStyle(!enabled ? Color.primary.opacity(0.6) : prominent ? Color.white : accent)
                 .padding(.horizontal, hPad)
                 .padding(.vertical, vPad)
                 .background(
                     RoundedRectangle(cornerRadius: radius, style: .continuous)
-                        .fill(prominent ? (dazzled ? Color.black.opacity(pressed ? 0.25 : 0) : accent.opacity(pressed ? 0.75 : hover ? 0.9 : 1))
-                                        : accent.opacity(pressed ? 0.28 : hover ? 0.2 : (dark ? 0.2 : 0.12)))
+                        .fill(fill(accent: accent, pressed: pressed))
                 )
                 .background {
                     // Dazzled: a neon gradient under the primary action, glowing on hover.
-                    if dazzled && prominent {
+                    if dazzled && prominent && enabled {
                         RoundedRectangle(cornerRadius: radius, style: .continuous)
                             .fill(LinearGradient(colors: [Dazzle.palette[0], Dazzle.palette[1], Dazzle.palette[2]], startPoint: .leading, endPoint: .trailing))
                             .shadow(color: Dazzle.accent.opacity(enabled ? (hover ? 0.9 : 0.55) : 0), radius: hover ? 10 : 6)
@@ -172,13 +172,21 @@ struct HouseButtonStyle: ButtonStyle {
                 }
                 .overlay(
                     RoundedRectangle(cornerRadius: radius, style: .continuous)
-                        .strokeBorder(prominent ? Color.black.opacity(0.12) : accent.opacity(0.45), lineWidth: 1)
+                        .strokeBorder(!enabled ? Color.primary.opacity(0.22) : prominent ? Color.black.opacity(0.12) : accent.opacity(0.45), lineWidth: 1)
                 )
                 .shadow(color: .black.opacity(prominent ? 0.18 : 0.06), radius: prominent ? 1.5 : 0.5, y: 0.5)
-                .opacity(enabled ? 1 : 0.4)
                 .contentShape(RoundedRectangle(cornerRadius: radius))
                 .onHover { hover = $0 && enabled }
                 .animation(.easeOut(duration: 0.12), value: hover)
+        }
+
+        private func fill(accent: Color, pressed: Bool) -> Color {
+            if !enabled { return Color.primary.opacity(dark ? 0.08 : 0.05) }
+            if prominent {
+                if dazzled { return Color.black.opacity(pressed ? 0.25 : 0) }
+                return accent.opacity(pressed ? 0.75 : hover ? 0.9 : 1)
+            }
+            return accent.opacity(pressed ? 0.28 : hover ? 0.2 : (dark ? 0.2 : 0.12))
         }
 
         private var font: Font {
@@ -274,6 +282,23 @@ struct HouseFieldBody<Content: View>: View {
             .frame(minHeight: 26)
             .background(RoundedRectangle(cornerRadius: 7).fill(Color(nsColor: .textBackgroundColor)))
             .overlay(RoundedRectangle(cornerRadius: 7).strokeBorder(Color.secondary.opacity(0.35)))
+    }
+}
+
+extension View {
+    /// Easy FTP draws its own placeholder: the system one is too faint to read on dark and
+    /// Be Dazzled backgrounds. Pass `prompt: Text("")` to the field so only this one shows.
+    func housePlaceholder(_ text: String, show: Bool, inset: CGFloat = 8) -> some View {
+        overlay(alignment: .leading) {
+            if show {
+                Text(text)
+                    .foregroundStyle(Color.primary.opacity(0.62))
+                    .lineLimit(1)
+                    .padding(.leading, inset)
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
+            }
+        }
     }
 }
 

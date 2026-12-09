@@ -178,7 +178,8 @@ struct PaneView: View {
             }
             .buttonStyle(.navIcon)
 
-            TextField("Path", text: $pathText)
+            TextField("Path", text: $pathText, prompt: Text(""))
+                .housePlaceholder("Path", show: pathText.isEmpty, inset: 8)
                 .textFieldStyle(.house)
                 .font(.system(size: 11 * fontScale, design: .monospaced))
                 .focused($pathFocused)
@@ -195,7 +196,8 @@ struct PaneView: View {
                 .accessibilityLabel(isFavorite ? "Remove from favourites" : "Add to favourites")
             }
             if !compact {
-                TextField("Filter", text: $pane.filter)
+                TextField("Filter", text: $pane.filter, prompt: Text(""))
+                .housePlaceholder("Filter", show: pane.filter.isEmpty, inset: 8)
                     .textFieldStyle(.house)
                     .frame(width: 110)
                     .accessibilityLabel("Filter files")
@@ -1330,7 +1332,8 @@ struct NameEntrySheet: View {
         VStack(alignment: .leading, spacing: 12) {
             Text(title).font(.headline)
             Text(location).font(.caption.monospaced()).foregroundStyle(.secondary).lineLimit(2).truncationMode(.middle)
-            TextField("Name", text: $text).textFieldStyle(.house).frame(width: 340).onSubmit { done(text) }
+            TextField("Name", text: $text, prompt: Text(""))
+                .housePlaceholder("Name", show: text.isEmpty, inset: 8).textFieldStyle(.house).frame(width: 340).onSubmit { done(text) }
             HStack {
                 Spacer()
                 Button("Cancel") { done(nil) }.keyboardShortcut(.cancelAction)
