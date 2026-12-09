@@ -122,8 +122,8 @@ After the first open, updates install themselves from inside the app (About → 
 | Temporary upload names, double-click, large-transfer warning, Bin copies. | System, Light, Dark or Be Dazzled; splash; Reduce Motion. |
 | ![Be Dazzled theme with sparkles](docs/screenshots/dazzle.png) | ![Dark mode](docs/screenshots/dark.png) |
 | Be Dazzled: aurora, neon tabs and a sparkle burst as a batch finishes. | Dark mode. |
-| ![Splash screen](docs/screenshots/splash.png) | |
-| The splash as the app opens. | |
+| ![Be Dazzled loading screen](docs/screenshots/dazzle-splash.png) | ![Splash screen](docs/screenshots/splash.png) |
+| Be Dazzled loading screen: warp starfield, shockwaves, fireworks. | The standard splash as the app opens. |
 
 ## Keyboard shortcuts
 
