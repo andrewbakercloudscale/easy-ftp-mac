@@ -101,10 +101,17 @@ public struct SSHConfig: Sendable {
             // ssh:// URIs are accepted by ssh but not here: keep the command to plain tokens.
             guard isSafeToken(h), !h.contains("//") else { return nil }
         }
-        let last = list[list.count - 1]
+        var last = list[list.count - 1]
         let via = list.dropLast().joined(separator: ",")
         var cmd = "ssh -o BatchMode=yes"
         if !via.isEmpty { cmd += " -J " + via }
+        // ssh's destination takes no ":port" (only -J does), so the last hop's port goes in -p.
+        if let i = last.lastIndex(of: ":"), !last.contains("["), last.filter({ $0 == ":" }).count == 1 {
+            let port = last[last.index(after: i)...]
+            guard let p = Int(port), (1...65535).contains(p) else { return nil }
+            cmd += " -p \(p)"
+            last = String(last[..<i])
+        }
         return cmd + " -W %h:%p " + last
     }
 

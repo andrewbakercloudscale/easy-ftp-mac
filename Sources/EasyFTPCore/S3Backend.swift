@@ -68,7 +68,16 @@ final class S3Backend: RemoteBackend {
 
     private func check(_ path: String) throws -> (bucket: String?, key: String) {
         guard RemotePath.isSafePath(path) else { throw FTPError.invalidPath(path) }
-        return Self.split(path)
+        let parts = Self.split(path)
+        // A bucket becomes part of the host name on AWS: nothing that could change the host.
+        if let b = parts.bucket, !Self.isBucketName(b) {
+            throw FTPError.invalidPath("\(b) is not a bucket name (letters, digits, dots, hyphens and underscores, 3 to 63 characters).")
+        }
+        return parts
+    }
+
+    static func isBucketName(_ b: String) -> Bool {
+        b.range(of: "^[A-Za-z0-9][A-Za-z0-9._-]{1,62}$", options: .regularExpression) != nil
     }
 
     /// The service's <Error><Code>/<Message>, when the body has one.
@@ -215,6 +224,8 @@ final class S3Backend: RemoteBackend {
         guard start.ok, let id = XMLNode.parse(start.body)?.value("UploadId") else { throw failure(start, "start uploading \(path)") }
         var etags: [String] = []
         do {
+            // One buffer per upload, streamed to curl from here (no copies), so a part that
+            // fails on a dropped line can be sent again without starting the file over.
             let buf = UnsafeMutableRawBufferPointer.allocate(byteCount: Self.partSize, alignment: 16)
             defer { buf.deallocate() }
             var sent: Int64 = 0
@@ -227,11 +238,26 @@ final class S3Backend: RemoteBackend {
                     filled += n
                 }
                 if filled == 0 { break }
-                let part = Data(buf[0..<filled])
                 let q = [("partNumber", String(etags.count + 1)), ("uploadId", id)]
-                let r = try http.send("PUT", url(bucket: bucket, key: key, query: q), body: part, cancel: cancel, action: "upload part of \(path)")
-                guard r.ok, let tag = r.header("etag") else { throw failure(r, "upload part of \(path)") }
-                etags.append(tag)
+                var attempt = 0
+                while true {
+                    attempt += 1
+                    var off = 0
+                    do {
+                        let r = try http.send("PUT", url(bucket: bucket, key: key, query: q), upload: (Int64(filled), { out in
+                            let n = min(out.count, filled - off)
+                            out.copyMemory(from: UnsafeRawBufferPointer(rebasing: buf[off..<(off + n)]))
+                            off += n
+                            return n
+                        }), cancel: cancel, action: "upload part of \(path)")
+                        guard r.ok, let tag = r.header("etag") else { throw failure(r, "upload part of \(path)") }
+                        etags.append(tag)
+                        break
+                    } catch let e as FTPError where e.isTransient && attempt < 3 {
+                        Log.shared.warning("s3", "Part upload failed; retrying", ["part": .plain(String(etags.count + 1)), "error": .sensitive(e.localizedDescription)])
+                        Thread.sleep(forTimeInterval: Double(attempt))
+                    }
+                }
                 sent += Int64(filled)
             }
             guard sent == size else { throw FTPError.sourceChanged("The source gave \(sent) bytes, expected \(size).") }
@@ -246,7 +272,15 @@ final class S3Backend: RemoteBackend {
             // S3 can answer 200 and still report an error in the body.
             guard done.ok, XMLNode.parse(done.body)?.name != "Error" else { throw failure(done, "finish uploading \(path)") }
         } catch {
-            _ = try? http.send("DELETE", url(bucket: bucket, key: key, query: [("uploadId", id)]), action: "abort upload")
+            do {
+                let r = try http.send("DELETE", url(bucket: bucket, key: key, query: [("uploadId", id)]), action: "abort upload")
+                if !r.ok && r.status != 404 { throw failure(r, "abort upload") }
+                Log.shared.info("s3", "Unfinished multipart upload aborted", ["key": .sensitive(path)])
+            } catch let abort {
+                // Parts left behind are stored (and billed) until a lifecycle rule clears them.
+                Log.shared.warning("s3", "Could not abort an unfinished multipart upload; its parts stay in the bucket",
+                                   ["key": .sensitive(path), "uploadId": .sensitive(id), "error": .sensitive(abort.localizedDescription)])
+            }
             throw error
         }
     }

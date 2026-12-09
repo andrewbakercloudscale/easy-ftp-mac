@@ -122,7 +122,7 @@ final class QueueIntegrationTests: XCTestCase {
         XCTAssertTrue(jobs.allSatisfy { $0.state == .completed }, "\(jobs.map { "\($0.name):\($0.state):\($0.errorDetail ?? "")" })")
         let skipped = await q.snapshot().batches[batch]?.skippedLinks ?? []
         XCTAssertTrue(skipped.contains { $0.hasSuffix("link-to-etc") }, "symlink not reported: \(skipped)")
-        XCTAssertTrue(jobs.contains { $0.verification?.hasPrefix("Size matched") == true })
+        XCTAssertTrue(jobs.contains { $0.verification?.hasPrefix("Size matched") == true || $0.verification?.hasPrefix("SHA-256 matched") == true })
 
         // No partial files left behind.
         let listing = try await conn.run { b, c in try b.list(RemotePath.join(remoteDir, "tree ü"), cancel: c) }

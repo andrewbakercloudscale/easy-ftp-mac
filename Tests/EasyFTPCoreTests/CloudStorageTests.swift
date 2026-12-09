@@ -167,3 +167,35 @@ final class CloudStorageTests: XCTestCase {
         XCTAssertEqual(entries[1].size, 42)
     }
 }
+
+final class CloudHardeningTests: XCTestCase {
+    func testWebDAVEncodedSlashIsNotAPath() throws {
+        let xml = """
+        <?xml version="1.0"?><d:multistatus xmlns:d="DAV:"><d:response><d:href>/dir/a%2Fb</d:href>
+        <d:propstat><d:prop><d:resourcetype/></d:prop><d:status>HTTP/1.1 200 OK</d:status></d:propstat></d:response>
+        <d:response><d:href>/dir/%2E%2E</d:href><d:propstat><d:prop><d:resourcetype/></d:prop></d:propstat></d:response></d:multistatus>
+        """
+        let doc = try XCTUnwrap(XMLNode.parse(Data(xml.utf8)))
+        let entries = doc.all("response").compactMap(WebDAVBackend.entry)
+        XCTAssertFalse(entries.contains { $0.name == "b" }, "a%2Fb must not become b")
+        XCTAssertFalse(entries.contains { RemotePath.isSafeName($0.name) }, "\(entries.map(\.name))")
+    }
+
+    func testS3RefusesHostileBucketNames() {
+        XCTAssertFalse(S3Backend.isBucketName("x@evil.com#"))
+        XCTAssertFalse(S3Backend.isBucketName("a/b"))
+        XCTAssertTrue(S3Backend.isBucketName("my-bucket.logs"))
+    }
+
+    func testProxyJumpLastHopPort() {
+        XCTAssertEqual(SSHConfig.proxyCommand(forJump: "gw1:2200,ops@gw2:2222"), "ssh -o BatchMode=yes -J gw1:2200 -p 2222 -W %h:%p ops@gw2")
+        XCTAssertNil(SSHConfig.proxyCommand(forJump: "gw:99999"))
+    }
+
+    func testRegionRedirectIsNotRetried() {
+        let r = HTTPReply(status: 301, headers: ["x-amz-bucket-region": "eu-west-1"], body: Data())
+        let e = CurlHTTP.error(r, action: "list")
+        XCTAssertFalse(e.isTransient)
+        XCTAssertTrue(e.localizedDescription.contains("eu-west-1") || "\(e)".contains("eu-west-1"))
+    }
+}

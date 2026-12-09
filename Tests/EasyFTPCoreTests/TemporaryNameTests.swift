@@ -112,9 +112,14 @@ final class TemporaryNameTests: XCTestCase {
 
     func testHostWithoutHashFallsBackToSize() throws {
         let b = MemoryBackend()
+        b.capabilities.insert(.verifyHash)
         let r = try TransferEngine.upload(job(try sample()), backend: b, cancel: CancelToken(), verifyHash: true, progress: { _ in }, phase: { _ in })
         XCTAssertTrue(r.verification.hasPrefix("Size matched"), r.verification)
         XCTAssertTrue(r.verification.contains("SHA-256"), "says the hash was not checked")
+        // A protocol that never hashes (FTP, S3, WebDAV) says nothing about it.
+        let plain = MemoryBackend()
+        let r2 = try TransferEngine.upload(job(try sample()), backend: plain, cancel: CancelToken(), verifyHash: true, progress: { _ in }, phase: { _ in })
+        XCTAssertFalse(r2.verification.contains("SHA-256"), r2.verification)
     }
 
     func testDigestParsingAndQuoting() {

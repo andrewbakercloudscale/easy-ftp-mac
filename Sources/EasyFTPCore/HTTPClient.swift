@@ -229,7 +229,7 @@ final class CurlHTTP {
             if let t = ctx.thrown { throw t }
             throw map(rc, action: action)
         }
-        Log.shared.debug(logCategory, "\(method) \(reply.status)", ["action": .plain(action), "ms": .plain(ms)])
+        Log.shared.debug(logCategory, "\(method) \(reply.status)", ["action": .sensitive(action), "ms": .plain(ms)])
         return reply
     }
 
@@ -242,11 +242,13 @@ final class CurlHTTP {
         case CURLE_COULDNT_RESOLVE_HOST, CURLE_COULDNT_CONNECT: return .connectionFailed(m)
         case CURLE_OPERATION_TIMEDOUT: return .timeout(m)
         case CURLE_LOGIN_DENIED: return .authenticationFailed(m)
-        case CURLE_PEER_FAILED_VERIFICATION, CURLE_SSL_CONNECT_ERROR, CURLE_SSL_CACERT_BADFILE,
-             CURLE_SSL_CERTPROBLEM, CURLE_SSL_CIPHER, CURLE_SSL_ISSUER_ERROR, CURLE_SSL_SHUTDOWN_FAILED:
+        // Certificate problems are security failures; a handshake cut short is just a dropped line.
+        case CURLE_PEER_FAILED_VERIFICATION, CURLE_SSL_CACERT_BADFILE, CURLE_SSL_CERTPROBLEM, CURLE_SSL_CIPHER,
+             CURLE_SSL_ISSUER_ERROR, CURLE_SSL_PINNEDPUBKEYNOTMATCH:
             return .tlsFailure(m)
         case CURLE_UNSUPPORTED_PROTOCOL: return .invalidPath(m)
-        case CURLE_RECV_ERROR, CURLE_SEND_ERROR, CURLE_PARTIAL_FILE, CURLE_GOT_NOTHING:
+        case CURLE_RECV_ERROR, CURLE_SEND_ERROR, CURLE_PARTIAL_FILE, CURLE_GOT_NOTHING, CURLE_SSL_CONNECT_ERROR,
+             CURLE_SSL_SHUTDOWN_FAILED, CURLE_HTTP2, CURLE_HTTP2_STREAM, CURLE_HTTP3:
             return .connectionLost(m)
         default: return .protocolError(code: Int(rc.rawValue), message: m)
         }
@@ -273,10 +275,11 @@ final class CurlHTTP {
         case 507: return .diskFull(m)
         case 408, 429, 500, 502, 503, 504: return .connectionLost(m)
         case 301, 307:
+            // Settings, not the network: retrying cannot help.
             if let region = r.header("x-amz-bucket-region") {
-                return .connectionFailed("This bucket is in the \(region) region. Set Region to \(region) in the host's settings.")
+                return .unsupported("This bucket is in the \(region) region. Set Region to \(region) in the host's settings.")
             }
-            return .connectionFailed(m + " (the service redirected; check the endpoint and region)")
+            return .unsupported(m + " (the service redirected; check the endpoint and region)")
         default: return .protocolError(code: r.status, message: m)
         }
     }
@@ -364,13 +367,23 @@ enum HTTPDate {
         return f
     }()
 
+    private static let isoFraction: ISO8601DateFormatter = {
+        let f = ISO8601DateFormatter()
+        f.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        return f
+    }()
+    private static let iso = ISO8601DateFormatter()
+    /// Formatters are not thread-safe to share; every backend call runs on its connection's
+    /// thread, but several connections parse at once.
+    private static let lock = NSLock()
+
     static func parse(_ s: String?) -> Date? {
         guard let s = s?.trimmingCharacters(in: .whitespaces), !s.isEmpty else { return nil }
-        if let d = rfc1123.date(from: s) { return d }
-        let iso = ISO8601DateFormatter()
-        iso.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-        if let d = iso.date(from: s) { return d }
-        iso.formatOptions = [.withInternetDateTime]
-        return iso.date(from: s)
+        lock.lock(); defer { lock.unlock() }
+        // S3 listings use ISO 8601; WebDAV and HTTP headers use RFC 1123.
+        if s.contains("T") && !s.contains(",") {
+            return isoFraction.date(from: s) ?? iso.date(from: s)
+        }
+        return rfc1123.date(from: s) ?? isoFraction.date(from: s) ?? iso.date(from: s)
     }
 }

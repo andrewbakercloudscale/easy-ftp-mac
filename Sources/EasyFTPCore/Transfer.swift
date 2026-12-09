@@ -231,7 +231,7 @@ enum TransferEngine {
                 throw FTPError.verificationFailed("The SHA-256 of \(name) on the server does not match this Mac's copy. It was written under its real name (temporary names are off), so the damaged file is on the server. Retry the upload.")
             }
             verification = "SHA-256 matched (\(ByteFormat.string(size)))"
-        } else if verifyHash, caps.contains(.stat) {
+        } else if verifyHash, caps.contains(.verifyHash) {
             verification += "; host can’t compute SHA-256"
         }
 
@@ -356,7 +356,7 @@ enum TransferEngine {
                 throw FTPError.verificationFailed("The SHA-256 of the downloaded \(name) does not match the server's. The download was removed and nothing was replaced. Retry the download.")
             }
             verification = "SHA-256 matched (\(ByteFormat.string(got)))"
-        } else if verifyHash, remoteSize != nil {
+        } else if verifyHash, remoteSize != nil, caps.contains(.verifyHash) {
             verification += "; host can’t compute SHA-256"
         }
         do {

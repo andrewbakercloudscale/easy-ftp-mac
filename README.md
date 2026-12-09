@@ -2,7 +2,7 @@
 
 Written and designed by [Andrew Baker](https://github.com/andrewbakercloudscale), Group Chief Information Officer at [Capitec Bank](https://www.capitecbank.co.za/). Blog: [andrewbaker.ninja](https://andrewbaker.ninja/). LinkedIn: [andrew-baker-ninja](https://www.linkedin.com/in/andrew-baker-ninja/).
 
-A free, native macOS file-transfer app for SFTP, SCP and FTPS: your Mac on the left, a server on the right, one workspace per tab, with safety on by default.
+A free, native macOS file-transfer app for SFTP, SCP, FTPS, S3 and WebDAV: your Mac on the left, a server on the right, one workspace per tab, with safety on by default.
 
 **Install** (macOS 14+, Apple silicon), one line in Terminal:
 
@@ -23,9 +23,13 @@ It runs [install.sh](install.sh): downloads the latest release, checks its signa
   - legacy SCP, including SCP-only servers
   - FTPS, explicit and implicit
   - plain FTP, only after you acknowledge it is unencrypted for that host
+  - **S3-compatible storage**: AWS S3, Backblaze B2, Cloudflare R2, Wasabi, MinIO. Signed with SigV4 over HTTPS; buckets at the top level, folders as prefixes, large files uploaded in parts (an interrupted one is aborted so no parts are left billing)
+  - **WebDAV** over HTTPS: Nextcloud, ownCloud, Synology and other NAS boxes, Apache, IIS
+  - **ProxyJump**: SSH aliases that jump through bastions (`ProxyJump a,b`) work, as do ProxyCommand aliases
 - **Trust and sign-in:**
   - SSH host keys are pinned by SHA-256, and a changed key is blocked until you type REPLACE.
-  - FTPS certificates and host names are always verified, with no fallback to plain FTP.
+  - FTPS, S3 and WebDAV certificates and host names are always verified, with no fallback to plain FTP or HTTP. A private CA can be added per host.
+  - ProxyJump hops are reached by your own `ssh` in batch mode, so their host keys are checked against `~/.ssh/known_hosts`.
   - Passwords and passphrases are kept in the Keychain only.
   - Production hosts (tag `PROD` or `LIVE`, or colour red) ask before every connect.
   - **Require Touch ID to connect** (Settings → Security): every sign-in to any server needs your fingerprint first. It is stored in the Keychain, and turning it off needs Touch ID too.
@@ -36,6 +40,7 @@ It runs [install.sh](install.sh): downloads the latest release, checks its signa
   - The queue has per-host limits, retries and resume.
   - When a file already exists you choose Skip, Keep Both or Replace.
   - **Temporary names (on by default):** uploads are written as a hidden `.name.easyftp-xxxx.part` file and renamed only once complete and size-checked, so web servers, file watchers and import scripts never pick up a half-written file. A replaced file is kept aside until the new one is in place. Turn it off in Settings → Transfers → Uploading for servers that refuse renames.
+  - **SHA-256 verification (on by default):** after each SFTP or SCP transfer the host hashes its copy (`sha256sum` or `shasum`) and Easy FTP compares it with the Mac's, before the upload is renamed into place. A mismatch removes the copy and replaces nothing. Hosts without a hash tool, FTP(S), S3 and WebDAV are checked by size, and the queue says which check ran.
   - Optional: double-click a file to upload or download it.
   - **Drag to Finder:** drag files or folders from the host pane onto Finder or the Desktop. They download through the queue, then land where you dropped them.
 - **Editing on a host:**
@@ -173,7 +178,7 @@ SKIP_TESTS=1 bash scripts/build-app.sh --zip   # also writes dist/<zip> and dist
 
 ```bash
 bash TestServers/setup.sh            # generates a throwaway CA, certificates and SSH keys; starts Docker servers
-swift test                           # 77 tests: unit, security regressions, and live protocol round trips
+swift test                           # 99 tests: unit, security regressions, and live protocol round trips
 ```
 
 Testing uses these local Docker containers only; nothing is tested against real servers. They bind to 127.0.0.1 only:
@@ -186,6 +191,9 @@ Testing uses these local Docker containers only; nothing is tested against real 
 | explicit FTPS | 2122 |
 | implicit FTPS | 2990 |
 | bad certificate | 2123 |
+| SSH jump host (ProxyJump) | 2224 |
+| S3 (Versity gateway) | 2900 |
+| WebDAV (rclone) | 2880 |
 
 Without the servers running, the integration tests are skipped, not failed.
 
@@ -200,8 +208,10 @@ Without the servers running, the integration tests are skipped, not failed.
 | `LocalSizerTests` | sizing an upload, with subfolders and top level only |
 | `KeyBindingTests` | shortcut parsing, display, and shortcuts.json problems |
 | `LoginApprovalTests` | a refused Touch ID stops the connection before anything is sent |
-| `TemporaryNameTests` | uploads are written only under a hidden `.part` name and renamed; with the option off, straight to the real name; on by default |
+| `TemporaryNameTests` | uploads are written only under a hidden `.part` name and renamed; with the option off, straight to the real name; on by default; SHA-256 match, mismatch (original kept) and hosts that cannot hash |
 | `UnixModeTests`, `PermissionsIntegrationTests` | rwx and octal forms; chmod on SFTP and FTPS; SCP-only offers none |
+| `CloudStorageTests` | S3 and WebDAV end to end: Unicode and `+&=` names, ranged reads, multipart uploads, rename, refusing to remove a non-empty folder, wrong secrets; S3 addressing and region guessing; WebDAV reply parsing |
+| `ProxyJumpTests` | ProxyJump to `ssh -J/-W`, hostile hops refused, `ProxyJump none`, ProxyCommand precedence, and an SFTP session through the jump container |
 | `FolderSyncTests` | which folders Folder Sync follows: below the base only, never `..` escapes |
 
 ## Self-hosted updates

@@ -391,26 +391,45 @@ final class SSHBackend: RemoteBackend {
         guard !hashUnavailable, !target.scpOnly, let s = session else { return nil }
         let q = Self.shellQuote(path)
         let cmd = "sha256sum -- \(q) 2>/dev/null || shasum -a 256 -- \(q) 2>/dev/null"
-        // Hashing reads the whole file on the host: allow 30 s plus 1 s per 25 MB.
-        let ms = Self.ioTimeoutMs + Int((size ?? 0) / 25_000_000) * 1000
-        libssh2_session_set_timeout(s, ms)
-        defer { libssh2_session_set_timeout(s, Self.ioTimeoutMs) }
         guard let ch = cssh2_channel_open_session(s) else { hashUnavailable = true; return nil }
         defer { libssh2_channel_free(ch) }
-        guard cssh2_channel_exec(ch, cmd) == 0 else { hashUnavailable = true; return nil }
+        guard cssh2_channel_exec(ch, cmd) == 0 else {
+            hashUnavailable = true
+            Log.shared.info("sftp", "Host refused a command; SHA-256 checks off for this session", [:])
+            return nil
+        }
+        // No stdin: a ForceCommand such as internal-sftp would otherwise wait on it forever.
+        libssh2_channel_send_eof(ch)
+        // Hashing reads the whole file on the host: allow 30 s plus 1 s per 25 MB, and read
+        // without blocking so Cancel stops the wait at once.
+        let deadline = Date().addingTimeInterval(30 + Double((size ?? 0) / 25_000_000))
         var out = Data()
         var buf = [CChar](repeating: 0, count: 4096)
+        var timedOut = false
+        libssh2_session_set_blocking(s, 0)
         while out.count < 16_384 {
-            if cancel.isCancelled { return nil }
+            if cancel.isCancelled { libssh2_session_set_blocking(s, 1); return nil }
             let n = cssh2_channel_read(ch, &buf, buf.count)
+            if n == Int(LIBSSH2_ERROR_EAGAIN) {
+                if Date() > deadline { timedOut = true; break }
+                usleep(20_000)
+                continue
+            }
             if n <= 0 { break }
             buf.withUnsafeBytes { out.append(contentsOf: $0.prefix(n)) }
+        }
+        libssh2_session_set_blocking(s, 1)
+        if timedOut {
+            // Slow storage is not a missing tool: the next file is still hashed.
+            Log.shared.warning("sftp", "Host took too long to hash; checked by size", ["bytes": .plain(String(size ?? 0))])
+            return nil
         }
         libssh2_channel_wait_closed(ch)
         let status = libssh2_channel_get_exit_status(ch)
         guard status == 0, let text = String(data: out, encoding: .utf8), let hex = Self.parseDigest(text) else {
-            // Exit status 1 with output can still mean the file was unreadable, not the tool missing.
-            if status == 127 || out.isEmpty { hashUnavailable = true }
+            // 127: no such command (with `||`, neither tool). Status 1 can just mean this file
+            // was unreadable, so the host is asked again next time.
+            if status == 127 { hashUnavailable = true }
             Log.shared.info("sftp", "No SHA-256 from the host", ["status": .plain(String(status))])
             return nil
         }

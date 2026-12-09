@@ -49,10 +49,15 @@ final class WebDAVBackend: RemoteBackend {
     /// One <response>: its href decoded to a path, collection or file, size and date.
     static func entry(_ resp: XMLNode) -> DirectoryEntry? {
         guard var href = resp.value("href")?.trimmingCharacters(in: .whitespacesAndNewlines) else { return nil }
-        if let u = URL(string: href), u.scheme != nil { href = u.path.isEmpty ? "/" : (URL(string: href).map { Self.rawPath($0) } ?? u.path) }
-        guard var path = href.removingPercentEncoding else { return nil }
-        while path.count > 1 && path.hasSuffix("/") { path.removeLast() }
-        if !path.hasPrefix("/") { path = "/" + path }
+        if let u = URL(string: href), u.scheme != nil { href = Self.rawPath(u) }
+        // Decoded a segment at a time: a name holding an encoded "/" (a%2Fb) must not turn
+        // into two path components and point at a different file.
+        var segments: [String] = []
+        for raw in href.split(separator: "/", omittingEmptySubsequences: true) {
+            guard let seg = String(raw).removingPercentEncoding, !seg.contains("/") else { return nil }
+            segments.append(seg)
+        }
+        let path = "/" + segments.joined(separator: "/")
         var isDir = false, size: Int64?, date: Date?
         for ps in resp.all("propstat") {
             if let st = ps.value("status"), !st.contains(" 200") { continue }
@@ -97,10 +102,18 @@ final class WebDAVBackend: RemoteBackend {
 
     func list(_ path: String, cancel: CancelToken) throws -> [DirectoryEntry] {
         try check(path)
-        let me = Self.normal(path)
-        return try propfind(path, depth: 1, cancel: cancel, action: "list \(path)").compactMap { e in
-            // A server-chosen name such as ".." (or "a%2F..") never becomes a path.
-            guard Self.normal(e.path) != me, RemotePath.isSafeName(e.name) else { return nil }
+        let me = Self.normal(path).precomposedStringWithCanonicalMapping
+        let found = try propfind(path, depth: 1, cancel: cancel, action: "list \(path)")
+        return found.enumerated().compactMap { i, e in
+            // The folder itself, whichever Unicode form or prefix the server spells it with
+            // (it answers first, and its path ends in the name asked for).
+            let p = Self.normal(e.path).precomposedStringWithCanonicalMapping
+            if p == me { return nil }
+            if i == 0 && e.isDirectory && found.count > 1 && found.dropFirst().allSatisfy({
+                Self.normal($0.path).precomposedStringWithCanonicalMapping.hasPrefix(p == "/" ? "/" : p + "/")
+            }) && (p.hasSuffix(me) || me == "/") { return nil }
+            // A server-chosen name such as ".." never becomes a path.
+            guard RemotePath.isSafeName(e.name) else { return nil }
             // Some servers answer with paths under a prefix; children keep the folder asked for.
             var child = e
             child.path = RemotePath.join(path, e.name)
