@@ -8,6 +8,7 @@ struct TabStrip: View {
     @Environment(AppModel.self) private var app
     @Environment(\.colorScheme) private var scheme
     @Environment(\.dazzled) private var dazzled
+    @Environment(\.openSettings) private var openSettings
 
     var body: some View {
         HStack(spacing: 0) {
@@ -27,7 +28,15 @@ struct TabStrip: View {
             .buttonStyle(.navIcon)
             .help("New tab (⌘T)")
             .accessibilityLabel("New tab")
-            .padding(.horizontal, 6)
+            .padding(.leading, 6)
+            Button { openSettings() } label: {
+                Image(systemName: "gearshape")
+            }
+            .buttonStyle(.navIcon)
+            .help("Settings (⌘,)")
+            .accessibilityLabel("Settings")
+            .padding(.leading, 4)
+            .padding(.trailing, 6)
         }
         .frame(height: 36)
         .background(WindowDragArea())
