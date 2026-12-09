@@ -10,6 +10,22 @@ public enum LogValue: Sendable, Codable, Equatable {
     case plain(String)
     case sensitive(String)
 
+    // On disk: a plain value is a string; a sensitive one is {"s": "..."}.
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.singleValueContainer()
+        if let s = try? c.decode(String.self) { self = .plain(s); return }
+        let o = try c.decode([String: String].self)
+        self = .sensitive(o["s"] ?? "")
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var c = encoder.singleValueContainer()
+        switch self {
+        case .plain(let s): try c.encode(s)
+        case .sensitive(let s): try c.encode(["s": s])
+        }
+    }
+
     public var raw: String {
         switch self {
         case .plain(let s), .sensitive(let s): return s
@@ -29,6 +45,17 @@ public enum LogLevel: Int, Sendable, Codable, Comparable, CaseIterable, Identifi
         case .warning: return "WARN"
         case .error: return "ERROR"
         case .fault: return "FAULT"
+        }
+    }
+    /// For pickers: "Info and above".
+    public var title: String {
+        switch self {
+        case .debug: return "Everything (debug)"
+        case .info: return "Info and above"
+        case .notice: return "Notices and above"
+        case .warning: return "Warnings and errors"
+        case .error: return "Errors only"
+        case .fault: return "Faults only"
         }
     }
     var osType: OSLogType {

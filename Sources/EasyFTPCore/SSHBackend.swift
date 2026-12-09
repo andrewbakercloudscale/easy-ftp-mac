@@ -69,6 +69,10 @@ final class SSHBackend: RemoteBackend {
         libssh2_session_set_timeout(s, Self.ioTimeoutMs)
         // Modern algorithms first; libssh2 refuses anything it does not implement.
         libssh2_session_flag(s, LIBSSH2_FLAG_COMPRESS, 0)
+        // Host key type: the one already pinned for this server first (so a trusted server is
+        // never mistaken for a changed one), then ed25519 as OpenSSH prefers, so a first-contact
+        // fingerprint matches ~/.ssh/known_hosts. ssh-rsa (SHA-1) stays a last resort.
+        _ = libssh2_session_method_pref(s, LIBSSH2_METHOD_HOSTKEY, Self.hostKeyPreference(pinned: TrustStore.shared.pinnedKeyType(target.endpoint)))
         let rc = cssh2_session_handshake(s, sock.fd)
         if rc != 0 {
             try cancel.check()
@@ -98,6 +102,12 @@ final class SSHBackend: RemoteBackend {
     private func method(_ m: Int32) -> String {
         guard let s = session, let p = libssh2_session_methods(s, m) else { return "?" }
         return String(cString: p)
+    }
+
+    static func hostKeyPreference(pinned: String?) -> String {
+        var order = ["ssh-ed25519", "ecdsa-sha2-nistp256", "ecdsa-sha2-nistp384", "ecdsa-sha2-nistp521", "rsa-sha2-512", "rsa-sha2-256", "ssh-rsa"]
+        if let p = pinned, let i = order.firstIndex(of: p) { order.remove(at: i); order.insert(p, at: 0) }
+        return order.joined(separator: ",")
     }
 
     static func keyTypeName(_ t: Int32) -> String {

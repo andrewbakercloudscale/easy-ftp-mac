@@ -1,0 +1,386 @@
+import AppKit
+import EasyFTPCore
+import SwiftUI
+
+struct HostKeyPrompt: Identifiable {
+    let id = UUID()
+    let key: HostKeyInfo
+    let verdict: TrustStore.Verdict
+    let label: String
+    let reply: (Bool) -> Void
+}
+
+struct SecretPrompt: Identifiable {
+    enum Kind { case password(user: String, endpoint: String), passphrase(keyPath: String) }
+    let id = UUID()
+    let kind: Kind
+    let label: String
+    let retry: Bool
+    let reply: (SecretAnswer?) -> Void
+}
+
+struct ConflictPrompt: Identifiable {
+    let id = UUID()
+    let info: ConflictInfo
+    let reply: (ConflictDecision, Bool) -> Void
+}
+
+struct Banner: Identifiable, Equatable {
+    enum Style { case info, warning, error, success }
+    let id = UUID()
+    let style: Style
+    let title: String
+    let detail: String?
+    var showLogs = false
+    static func == (a: Banner, b: Banner) -> Bool { a.id == b.id }
+}
+
+/// Bridges the core's async questions to SwiftUI sheets, one at a time per kind.
+final class UIPrompter: ConnectionPrompter, ConflictResolver, @unchecked Sendable {
+    weak var app: AppModel?
+
+    func approveHostKey(_ key: HostKeyInfo, verdict: TrustStore.Verdict, label: String) async -> Bool {
+        await withCheckedContinuation { cont in
+            Task { @MainActor in
+                guard let app = self.app else { cont.resume(returning: false); return }
+                app.enqueue(hostKey: HostKeyPrompt(key: key, verdict: verdict, label: label) { cont.resume(returning: $0) })
+            }
+        }
+    }
+
+    func askPassword(label: String, user: String, endpoint: String, retry: Bool) async -> SecretAnswer? {
+        await withCheckedContinuation { cont in
+            Task { @MainActor in
+                guard let app = self.app else { cont.resume(returning: nil); return }
+                app.enqueue(secret: SecretPrompt(kind: .password(user: user, endpoint: endpoint), label: label, retry: retry) { cont.resume(returning: $0) })
+            }
+        }
+    }
+
+    func askPassphrase(keyPath: String, retry: Bool) async -> SecretAnswer? {
+        await withCheckedContinuation { cont in
+            Task { @MainActor in
+                guard let app = self.app else { cont.resume(returning: nil); return }
+                app.enqueue(secret: SecretPrompt(kind: .passphrase(keyPath: keyPath), label: (keyPath as NSString).lastPathComponent, retry: retry) { cont.resume(returning: $0) })
+            }
+        }
+    }
+
+    func resolve(_ c: ConflictInfo) async -> (ConflictDecision, applyToBatch: Bool) {
+        await withCheckedContinuation { cont in
+            Task { @MainActor in
+                guard let app = self.app else { cont.resume(returning: (.skip, false)); return }
+                app.enqueue(conflict: ConflictPrompt(info: c) { d, all in cont.resume(returning: (d, all)) })
+            }
+        }
+    }
+}
+
+@MainActor
+@Observable
+final class AppModel {
+    let profiles = ProfileStore()
+    var profileList: [HostProfile] = []
+    var workspaces: [Workspace] = []
+    var selectedID: UUID?
+    var closedTabs: [Workspace.Saved] = []
+    var jobs: [TransferJob] = []
+    var batches: [UUID: TransferBatch] = [:]
+    var queueOpen = UserDefaults.standard.bool(forKey: Pref.queueOpen) { didSet { UserDefaults.standard.set(queueOpen, forKey: Pref.queueOpen) } }
+
+    var hostKeyPrompts: [HostKeyPrompt] = []
+    var secretPrompts: [SecretPrompt] = []
+    var conflictPrompts: [ConflictPrompt] = []
+    var banner: Banner?
+    var editingProfile: HostProfile?
+    var editingIsNew = false
+    var renamingTab: UUID?
+    var updateStatus: Updater.Status?
+    var updateBusy = false
+    var updateProgress: Double = 0
+    var previousSessionCrashed = false
+
+    @ObservationIgnored let prompter = UIPrompter()
+    @ObservationIgnored private var bannerTask: Task<Void, Never>?
+
+    init() {
+        profileList = profiles.all
+        prompter.app = self
+        let p = prompter
+        Task {
+            await TransferQueue.shared.configure(prompter: p, resolver: p) { snap in
+                Task { @MainActor [weak self] in
+                    self?.jobs = snap.jobs
+                    self?.batches = snap.batches
+                }
+            }
+            await TransferQueue.shared.setLimits(perHost: UserDefaults.standard.integer(forKey: Pref.perHost),
+                                                 global: UserDefaults.standard.integer(forKey: Pref.globalLimit))
+        }
+        restoreTabs()
+        if workspaces.isEmpty { newTab() }
+    }
+
+    var selected: Workspace? { workspaces.first { $0.id == selectedID } ?? workspaces.first }
+
+    // MARK: prompts
+
+    func enqueue(hostKey p: HostKeyPrompt) { hostKeyPrompts.append(p) }
+    func enqueue(secret p: SecretPrompt) { secretPrompts.append(p) }
+    func enqueue(conflict p: ConflictPrompt) { conflictPrompts.append(p) }
+
+    func show(_ style: Banner.Style, _ title: String, _ detail: String? = nil, logs: Bool = false, seconds: Double = 6) {
+        banner = Banner(style: style, title: title, detail: detail, showLogs: logs)
+        bannerTask?.cancel()
+        let id = banner?.id
+        bannerTask = Task {
+            try? await Task.sleep(nanoseconds: UInt64(seconds * 1_000_000_000))
+            if !Task.isCancelled, self.banner?.id == id { self.banner = nil }
+        }
+    }
+
+    func report(_ e: Error, _ what: String) {
+        let f = e.asFTPError
+        if case .cancelled = f { return }
+        Log.shared.error("ui", what, error: f)
+        show(.error, "\(what): \(f.title)", [f.detail, f.suggestion].compactMap { $0 }.joined(separator: "\n"), logs: true, seconds: 10)
+    }
+
+    // MARK: profiles
+
+    func reloadProfiles() { profileList = profiles.all }
+
+    func save(_ p: HostProfile) {
+        do {
+            try profiles.upsert(p)
+            reloadProfiles()
+            Task { await ConnectionPool.shared.drain(p.id) }
+            for ws in workspaces where ws.profile?.id == p.id && !ws.state.isConnected { ws.profile = p }
+        } catch { report(error, "Could not save the profile") }
+    }
+
+    func delete(_ p: HostProfile) {
+        do {
+            try profiles.remove(p.id)
+            SessionSecrets.shared.forget(p.id)
+            reloadProfiles()
+        } catch { report(error, "Could not delete the profile") }
+    }
+
+    func noteRecent(_ p: HostProfile) { reloadProfiles() }
+
+    var recentProfiles: [HostProfile] {
+        profileList.filter { $0.lastUsed != nil }.sorted { ($0.lastUsed ?? .distantPast) > ($1.lastUsed ?? .distantPast) }.prefix(5).map { $0 }
+    }
+
+    // MARK: tabs
+
+    @discardableResult
+    func newTab(profile: HostProfile? = nil, localPath: String? = nil) -> Workspace {
+        let ws = Workspace(localPath: localPath ?? selected?.local.path ?? NSHomeDirectory())
+        workspaces.append(ws)
+        selectedID = ws.id
+        if let profile { ws.connect(profile, app: self) }
+        saveTabs()
+        return ws
+    }
+
+    func duplicate(_ ws: Workspace) {
+        let copy = Workspace(localPath: ws.local.path, remotePath: ws.remote.path, profile: ws.profile)
+        copy.customTitle = ws.customTitle
+        if let i = workspaces.firstIndex(where: { $0.id == ws.id }) { workspaces.insert(copy, at: i + 1) } else { workspaces.append(copy) }
+        selectedID = copy.id
+        if let p = ws.profile, ws.state.isConnected { copy.connect(p, app: self) }
+        saveTabs()
+    }
+
+    func activeJobs(for ws: Workspace) -> Int {
+        guard let pid = ws.profile?.id else { return 0 }
+        // Jobs belong to the host, not the tab; only warn when this is the last tab on that host.
+        let others = workspaces.filter { $0.id != ws.id && $0.profile?.id == pid }.count
+        return others > 0 ? 0 : jobs.filter { $0.profile.id == pid && !$0.state.isTerminal }.count
+    }
+
+    func requestClose(_ ws: Workspace) {
+        let n = activeJobs(for: ws)
+        if n > 0 {
+            let a = NSAlert()
+            a.messageText = "Close “\(ws.title)”?"
+            a.informativeText = "\(n) transfer\(n == 1 ? " is" : "s are") still queued or running for this host. They keep running after the tab closes; you can watch them in the queue."
+            a.addButton(withTitle: "Close Tab")
+            a.addButton(withTitle: "Cancel")
+            guard a.runModal() == .alertFirstButtonReturn else { return }
+        }
+        close(ws)
+    }
+
+    func close(_ ws: Workspace) {
+        guard let i = workspaces.firstIndex(where: { $0.id == ws.id }) else { return }
+        closedTabs.append(ws.saved)
+        if closedTabs.count > 20 { closedTabs.removeFirst() }
+        ws.disconnect()
+        workspaces.remove(at: i)
+        if workspaces.isEmpty { newTab() } else if selectedID == ws.id { selectedID = workspaces[max(0, i - 1)].id }
+        saveTabs()
+    }
+
+    func closeOthers(_ ws: Workspace) {
+        for w in workspaces where w.id != ws.id { close(w) }
+    }
+
+    func reopenClosed() {
+        guard let s = closedTabs.popLast() else { return }
+        let ws = Workspace(id: UUID(), localPath: s.localPath, remotePath: s.remotePath, profile: s.profileID.flatMap { profiles.profile($0) })
+        ws.customTitle = s.customTitle
+        workspaces.append(ws)
+        selectedID = ws.id
+        saveTabs()
+    }
+
+    func move(_ id: UUID, by delta: Int) {
+        guard let i = workspaces.firstIndex(where: { $0.id == id }) else { return }
+        let j = max(0, min(workspaces.count - 1, i + delta))
+        guard i != j else { return }
+        workspaces.swapAt(i, j)
+        saveTabs()
+    }
+
+    func move(_ id: UUID, before target: UUID) {
+        guard id != target, let i = workspaces.firstIndex(where: { $0.id == id }) else { return }
+        let ws = workspaces.remove(at: i)
+        let j = workspaces.firstIndex(where: { $0.id == target }) ?? workspaces.count
+        workspaces.insert(ws, at: j)
+        saveTabs()
+    }
+
+    func selectTab(offset: Int) {
+        guard !workspaces.isEmpty, let cur = selected, let i = workspaces.firstIndex(where: { $0.id == cur.id }) else { return }
+        selectedID = workspaces[(i + offset + workspaces.count) % workspaces.count].id
+    }
+
+    func selectTab(index: Int) {
+        guard index < workspaces.count else { return }
+        selectedID = workspaces[index].id
+    }
+
+    // MARK: persistence (tabs and folders only: never reconnect or replay on launch)
+
+    func saveTabs() {
+        do { try JSONStore.save(workspaces.map(\.saved), to: AppPaths.workspaces, schema: 1) } catch {
+            Log.shared.error("tabs", "Could not save tabs", error: error)
+        }
+    }
+
+    private func restoreTabs() {
+        guard UserDefaults.standard.bool(forKey: Pref.restoreTabs),
+              let saved = JSONStore.load([Workspace.Saved].self, from: AppPaths.workspaces, schema: 1) else { return }
+        for s in saved {
+            let local = FileManager.default.fileExists(atPath: s.localPath) ? s.localPath : NSHomeDirectory()
+            let ws = Workspace(id: s.id, localPath: local, remotePath: s.remotePath, profile: s.profileID.flatMap { profiles.profile($0) })
+            ws.customTitle = s.customTitle
+            if let f = s.split { ws.splitFraction = CGFloat(min(0.8, max(0.2, f))) }
+            workspaces.append(ws)
+        }
+        selectedID = workspaces.first?.id
+        Log.shared.info("tabs", "Restored tabs without reconnecting", ["count": .plain(String(workspaces.count))])
+    }
+
+    // MARK: transfers
+
+    func upload(_ ws: Workspace, paths: [String]? = nil, to remoteDir: String? = nil) {
+        guard let p = ws.profile, ws.state.isConnected, let c = ws.connection else {
+            show(.warning, "Connect to a host first", "The right-hand pane is not connected."); return
+        }
+        let sources = paths ?? ws.local.selectedEntries.map(\.path)
+        guard !sources.isEmpty else { show(.info, "Select files on the Mac side to upload"); return }
+        let dest = remoteDir ?? ws.remote.path
+        guard c.capabilities.contains(.write) else { show(.warning, "This connection cannot upload"); return }
+        var isFolder = false
+        for s in sources { var d: ObjCBool = false; if FileManager.default.fileExists(atPath: s, isDirectory: &d), d.boolValue { isFolder = true } }
+        if isFolder && !c.capabilities.contains(.mkdir) {
+            show(.warning, "Folders cannot be copied to this server", "SCP-only servers accept single files in this version. Select files instead."); return
+        }
+        if !c.capabilities.contains(.safeCommit) {
+            let a = NSAlert()
+            a.messageText = "Upload without safe replace?"
+            a.informativeText = "\(c.protocolDescription) cannot write to a temporary name and rename it, and cannot check what already exists. Files with the same name in \(dest) on \(p.displayName) will be overwritten directly, and an interrupted upload leaves a partial file."
+            a.alertStyle = .warning
+            a.addButton(withTitle: "Upload Anyway")
+            a.addButton(withTitle: "Cancel")
+            guard a.runModal() == .alertFirstButtonReturn else { return }
+        }
+        let policy = ConflictPolicy(rawValue: UserDefaults.standard.string(forKey: Pref.defaultConflict) ?? "ask") ?? .ask
+        Task { await TransferQueue.shared.enqueueUpload(profile: p, localPaths: sources, remoteDir: dest, policy: policy) }
+        queueOpen = true
+    }
+
+    func download(_ ws: Workspace, entries: [DirectoryEntry]? = nil, to localDir: String? = nil) {
+        guard let p = ws.profile, ws.state.isConnected, let c = ws.connection else {
+            show(.warning, "Connect to a host first"); return
+        }
+        let list = entries ?? ws.remote.selectedEntries
+        guard !list.isEmpty else { show(.info, "Select files on the host side to download"); return }
+        if list.contains(where: \.isDirectory) && !c.capabilities.contains(.list) {
+            show(.warning, "Folders cannot be copied from this server", "SCP-only servers allow single files in this version."); return
+        }
+        let dest = URL(fileURLWithPath: localDir ?? ws.local.path, isDirectory: true)
+        let policy = ConflictPolicy(rawValue: UserDefaults.standard.string(forKey: Pref.defaultConflict) ?? "ask") ?? .ask
+        Task { await TransferQueue.shared.enqueueDownload(profile: p, entries: list, localDir: dest, policy: policy) }
+        queueOpen = true
+    }
+
+    var runningCount: Int { jobs.filter { $0.state.isActive }.count }
+    var pendingCount: Int { jobs.filter { $0.state == .pending }.count }
+    var completedCount: Int { jobs.filter { $0.state == .completed }.count }
+    var failedCount: Int { jobs.filter { $0.state == .failed || $0.state == .interrupted }.count }
+
+    // MARK: updates
+
+    func checkForUpdates(userInitiated: Bool) {
+        guard !updateBusy else { return }
+        updateBusy = true
+        Task {
+            let s = await Updater.check()
+            updateBusy = false
+            updateStatus = s
+            UserDefaults.standard.set(Date(), forKey: Pref.lastUpdateCheck)
+            switch s {
+            case .available(let r): show(.info, "Easy FTP \(r.version) is available", "Open About or Settings → Updates to install.", seconds: 12)
+            case .upToDate where userInitiated: show(.success, "You have the latest version", "Easy FTP \(Updater.currentVersion)")
+            case .noReleases where userInitiated: show(.info, "No releases have been published yet")
+            case .failed(let m) where userInitiated: show(.error, "Could not check for updates", m, logs: true)
+            default: break
+            }
+        }
+    }
+
+    func installUpdate(_ r: Updater.Release) {
+        updateBusy = true
+        updateProgress = 0.1
+        Task {
+            do {
+                let app = try await Updater.download(r) { p in Task { @MainActor in self.updateProgress = p } }
+                if await TransferQueue.shared.hasActiveWork {
+                    let a = NSAlert()
+                    a.messageText = "Transfers are still running"
+                    a.informativeText = "Installing restarts Easy FTP and interrupts them. Interrupted transfers can be retried after the restart."
+                    a.addButton(withTitle: "Install and Restart")
+                    a.addButton(withTitle: "Later")
+                    guard a.runModal() == .alertFirstButtonReturn else { updateBusy = false; return }
+                }
+                await TransferQueue.shared.save()
+                try Updater.installAndRelaunch(app)
+                NSApp.terminate(nil)
+            } catch {
+                updateBusy = false
+                report(error, "Update failed")
+            }
+        }
+    }
+
+    func autoCheckUpdatesIfDue() {
+        guard UserDefaults.standard.bool(forKey: Pref.autoUpdate) else { return }
+        let last = UserDefaults.standard.object(forKey: Pref.lastUpdateCheck) as? Date ?? .distantPast
+        if Date().timeIntervalSince(last) > 86_400 { checkForUpdates(userInitiated: false) }
+    }
+}

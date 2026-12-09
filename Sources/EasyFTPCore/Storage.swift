@@ -211,6 +211,12 @@ public final class TrustStore: @unchecked Sendable {
         return entries.values.sorted { $0.endpoint < $1.endpoint }
     }
 
+    /// The key type pinned for an endpoint, so the handshake can ask for that type first.
+    public func pinnedKeyType(_ endpoint: String) -> String? {
+        lock.lock(); defer { lock.unlock() }
+        return entries[endpoint]?.keyType
+    }
+
     public func check(_ k: HostKeyInfo) -> Verdict {
         lock.lock(); defer { lock.unlock() }
         guard let e = entries[k.endpoint] else { return .unknown }
