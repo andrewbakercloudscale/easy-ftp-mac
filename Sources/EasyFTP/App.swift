@@ -188,6 +188,8 @@ struct AppCommands: Commands {
             }
             Button("Release Notes") { NSWorkspace.shared.open(Updater.releasesPage) }
             Button("Reveal Log Folder") { NSWorkspace.shared.open(Log.directory) }
+            Divider()
+            Button("About CloudScale Easy FTP") { openWindow(id: "about") }
         }
     }
 }
