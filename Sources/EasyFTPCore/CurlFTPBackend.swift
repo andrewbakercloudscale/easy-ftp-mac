@@ -159,8 +159,12 @@ final class CurlFTPBackend: RemoteBackend {
         ccurl_setopt_long(c, CURLOPT_SERVER_RESPONSE_TIMEOUT, 30)
         ccurl_setopt_long(c, CURLOPT_TCP_KEEPALIVE, 1)
         // TLS: required for control and data on FTPS, peers and names always verified.
-        if target.protocolKind == .ftpsExplicit {
+        if target.protocolKind.isEncrypted {
+            // Both FTPS kinds: a refused PROT P fails the transfer instead of falling back
+            // to a cleartext data channel.
             ccurl_setopt_long(c, CURLOPT_USE_SSL, Int(CURLUSESSL_ALL.rawValue))
+        }
+        if target.protocolKind == .ftpsExplicit {
             ccurl_setopt_long(c, CURLOPT_FTPSSLAUTH, Int(CURLFTPAUTH_TLS.rawValue))
         }
         if target.protocolKind.isEncrypted {
@@ -469,7 +473,8 @@ public enum FTPListParser {
         cal.timeZone = TimeZone(identifier: "UTC")!
         if yearOrTime.contains(":") {
             let hm = yearOrTime.split(separator: ":")
-            c.hour = Int(hm[0]); c.minute = hm.count > 1 ? Int(hm[1]) : 0
+            guard hm.count == 2, let h = Int(hm[0]), let mi = Int(hm[1]), (0..<24).contains(h), (0..<60).contains(mi) else { return nil }
+            c.hour = h; c.minute = mi
             let now = Date()
             c.year = cal.component(.year, from: now)
             if let dt = cal.date(from: c), dt > now.addingTimeInterval(86400 * 2) { c.year! -= 1 }

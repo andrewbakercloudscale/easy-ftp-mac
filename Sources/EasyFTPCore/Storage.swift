@@ -168,7 +168,21 @@ public final class ProfileStore: @unchecked Sendable {
         d.dateDecodingStrategy = .iso8601
         let env = try d.decode(JSONStore.Envelope<[HostProfile]>.self, from: data)
         // New ids, so an import never overwrites an existing profile or its Keychain items.
-        return env.items.map { var p = $0; p.id = UUID(); p.plainFTPAcknowledged = false; return p }
+        // Paths on someone else's Mac mean nothing here, an alias must name a real Host entry
+        // in this person's ~/.ssh/config, and unencrypted FTP is acknowledged again by hand.
+        let aliases = Set(SSHConfig().aliases)
+        return env.items.map {
+            var p = $0
+            p.id = UUID()
+            p.plainFTPAcknowledged = false
+            p.keyPath = nil
+            p.customCAPath = nil
+            p.localStart = nil
+            p.lastUsed = nil
+            if let a = p.sshAlias, !(aliases.contains(a) && SSHConfig.isSafeToken(a)) { p.sshAlias = nil }
+            if !p.username.isEmpty && !SSHConfig.isSafeToken(p.username) { p.username = "" }
+            return p
+        }
     }
 }
 

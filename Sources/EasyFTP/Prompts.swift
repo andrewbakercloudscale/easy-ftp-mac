@@ -52,7 +52,7 @@ struct HostKeySheet: View {
             if changed != nil {
                 VStack(alignment: .leading, spacing: 6) {
                     Text("Only if you verified the new fingerprint independently, type REPLACE to trust it:").font(.callout)
-                    TextField("REPLACE", text: $confirmText).textFieldStyle(.roundedBorder).frame(width: 160)
+                    TextField("REPLACE", text: $confirmText).textFieldStyle(.house).frame(width: 160)
                 }
             }
             HStack {
@@ -97,12 +97,12 @@ struct SecretSheet: View {
             case .password(let user, let endpoint):
                 Label(prompt.retry ? "The saved password was refused" : "Password for \(prompt.label)", systemImage: "person.badge.key.fill").font(.headline)
                 Text("\(user)@\(endpoint)").font(.callout.monospaced()).foregroundStyle(.secondary)
-                SecureField("Password", text: $secret).textFieldStyle(.roundedBorder).onSubmit(submit)
+                SecureField("Password", text: $secret).textFieldStyle(.house).onSubmit(submit)
                 Toggle("Save in Keychain", isOn: $remember)
             case .passphrase(let path):
                 Label(prompt.retry ? "Wrong passphrase — try again" : "Passphrase for key \(prompt.label)", systemImage: "key.fill").font(.headline)
                 Text(path).font(.caption.monospaced()).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
-                SecureField("Passphrase", text: $secret).textFieldStyle(.roundedBorder).onSubmit(submit)
+                SecureField("Passphrase", text: $secret).textFieldStyle(.house).onSubmit(submit)
                 Toggle("Save in Keychain", isOn: $remember)
             }
             Text("Typed secrets are never written to Easy FTP's logs or files.").font(.caption).foregroundStyle(.tertiary)

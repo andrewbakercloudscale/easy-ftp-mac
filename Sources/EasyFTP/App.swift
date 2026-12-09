@@ -69,7 +69,7 @@ struct AppCommands: Commands {
             Menu("Connect To") {
                 if app.profileList.isEmpty { Text("No saved hosts") }
                 ForEach(app.profileList) { p in
-                    Button(p.displayName) { if let ws = app.selected, !ws.state.isConnected { ws.connect(p, app: app) } else { app.newTab(profile: p) } }
+                    Button(p.displayName) { if let ws = app.selected, !ws.state.isConnected { app.connectConfirmed(p, in: ws) } else if app.confirmProduction(p) { app.newTab(profile: p) } }
                 }
             }
             Divider()
@@ -173,6 +173,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        // An open sheet (host editor, permissions) must not block Quit or an update's relaunch.
+        for w in NSApp.windows { if let sheet = w.attachedSheet { w.endSheet(sheet) } }
         guard let model = AppDelegate.model else { return .terminateNow }
         let active = model.jobs.filter { !$0.state.isTerminal }.count
         if active > 0 {

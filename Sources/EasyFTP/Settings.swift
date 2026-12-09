@@ -72,17 +72,36 @@ enum Pref {
 
 extension WorkspaceColor {
     var color: Color {
+        func c(_ r: Double, _ g: Double, _ b: Double) -> Color { Color(red: r, green: g, blue: b) }
         switch self {
         case .none: return Color.secondary
-        case .blue: return Color(red: 0.20, green: 0.48, blue: 0.96)
-        case .teal: return Color(red: 0.10, green: 0.62, blue: 0.62)
-        case .green: return Color(red: 0.20, green: 0.66, blue: 0.33)
-        case .yellow: return Color(red: 0.86, green: 0.66, blue: 0.05)
-        case .orange: return Color(red: 0.95, green: 0.50, blue: 0.10)
-        case .red: return Color(red: 0.88, green: 0.20, blue: 0.22)
-        case .pink: return Color(red: 0.90, green: 0.30, blue: 0.60)
-        case .purple: return Color(red: 0.55, green: 0.35, blue: 0.90)
-        case .graphite: return Color(red: 0.45, green: 0.47, blue: 0.52)
+        case .red: return c(0.88, 0.20, 0.22)
+        case .crimson: return c(0.70, 0.08, 0.22)
+        case .rose: return c(0.93, 0.42, 0.50)
+        case .coral: return c(0.98, 0.45, 0.35)
+        case .orange: return c(0.95, 0.50, 0.10)
+        case .amber: return c(0.96, 0.66, 0.12)
+        case .brown: return c(0.58, 0.40, 0.25)
+        case .gold: return c(0.80, 0.60, 0.15)
+        case .yellow: return c(0.86, 0.72, 0.05)
+        case .olive: return c(0.52, 0.56, 0.18)
+        case .lime: return c(0.50, 0.76, 0.16)
+        case .green: return c(0.20, 0.66, 0.33)
+        case .forest: return c(0.12, 0.45, 0.25)
+        case .mint: return c(0.25, 0.78, 0.62)
+        case .teal: return c(0.10, 0.62, 0.62)
+        case .aqua: return c(0.10, 0.72, 0.80)
+        case .cyan: return c(0.15, 0.60, 0.85)
+        case .sky: return c(0.40, 0.70, 0.98)
+        case .blue: return c(0.20, 0.48, 0.96)
+        case .navy: return c(0.13, 0.25, 0.58)
+        case .indigo: return c(0.35, 0.32, 0.85)
+        case .purple: return c(0.55, 0.35, 0.90)
+        case .lavender: return c(0.68, 0.55, 0.92)
+        case .plum: return c(0.52, 0.24, 0.52)
+        case .magenta: return c(0.80, 0.20, 0.72)
+        case .pink: return c(0.90, 0.30, 0.60)
+        case .graphite: return c(0.45, 0.47, 0.52)
         }
     }
 }

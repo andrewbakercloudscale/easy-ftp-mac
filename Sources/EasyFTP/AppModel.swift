@@ -96,6 +96,8 @@ final class AppModel {
     var editingIsNew = false
     var renamingTab: UUID?
     var updateStatus: Updater.Status?
+    @ObservationIgnored private var updateTimer: Timer?
+    @ObservationIgnored nonisolated(unsafe) static weak var current: AppModel?
     var updateBusy = false
     var updateProgress: Double = 0
     var previousSessionCrashed = false
@@ -105,6 +107,7 @@ final class AppModel {
 
     init() {
         profileList = profiles.all
+        AppModel.current = self
         prompter.app = self
         let p = prompter
         Task {
@@ -176,6 +179,29 @@ final class AppModel {
     // MARK: tabs
 
     @discardableResult
+    /// Connects a tab to a host the person picked, asking first when the host is production.
+    func connectConfirmed(_ p: HostProfile, in ws: Workspace) {
+        let current = profiles.profile(p.id) ?? p
+        guard confirmProduction(current) else { return }
+        ws.connect(current, app: self)
+    }
+
+    /// A host labelled PROD or PRODUCTION (or coloured red) is confirmed before every connect,
+    /// so a stray click never opens a session on a live server.
+    func confirmProduction(_ p: HostProfile) -> Bool {
+        let label = (p.environmentLabel ?? "").uppercased()
+        guard label.hasPrefix("PROD") || label == "LIVE" || p.color == .red else { return true }
+        let a = NSAlert()
+        a.alertStyle = .warning
+        a.messageText = "Connect to production host “\(p.displayName)”?"
+        a.informativeText = "This host is marked \(label.isEmpty ? "as production" : label). Changes made here affect a live server."
+        a.addButton(withTitle: "Connect")
+        a.addButton(withTitle: "Cancel")
+        let ok = a.runModal() == .alertFirstButtonReturn
+        Log.shared.log(ok ? .info : .notice, "connect", ok ? "Production connect confirmed" : "Production connect cancelled", ["profile": .sensitive(p.displayName)])
+        return ok
+    }
+
     func newTab(profile: HostProfile? = nil, localPath: String? = nil) -> Workspace {
         let ws = Workspace(localPath: localPath ?? selected?.local.path ?? NSHomeDirectory())
         workspaces.append(ws)
@@ -381,6 +407,15 @@ final class AppModel {
     func autoCheckUpdatesIfDue() {
         guard UserDefaults.standard.bool(forKey: Pref.autoUpdate) else { return }
         let last = UserDefaults.standard.object(forKey: Pref.lastUpdateCheck) as? Date ?? .distantPast
-        if Date().timeIntervalSince(last) > 86_400 { checkForUpdates(userInitiated: false) }
+        if Date().timeIntervalSince(last) > 6 * 3600 { checkForUpdates(userInitiated: false) }
+        // Long-running sessions still hear about new versions.
+        if updateTimer == nil {
+            updateTimer = Timer.scheduledTimer(withTimeInterval: 6 * 3600, repeats: true) { _ in
+                Task { @MainActor in
+                    guard UserDefaults.standard.bool(forKey: Pref.autoUpdate) else { return }
+                    AppModel.current?.checkForUpdates(userInitiated: false)
+                }
+            }
+        }
     }
 }

@@ -52,7 +52,12 @@ public enum AuthMethod: String, Codable, Sendable, CaseIterable, Identifiable {
 /// The colours a workspace can wear. Named rather than free RGB so tints stay readable in light
 /// and dark mode and with increased contrast.
 public enum WorkspaceColor: String, Codable, Sendable, CaseIterable, Identifiable {
-    case none, blue, teal, green, yellow, orange, red, pink, purple, graphite
+    // Listed in hue order: this is the order the colour picker shows. New colours are added
+    // by name, so profiles saved with the original ten still decode.
+    case none
+    case red, crimson, rose, coral, orange, amber, brown, gold, yellow
+    case olive, lime, green, forest, mint, teal, aqua, cyan, sky
+    case blue, navy, indigo, purple, lavender, plum, magenta, pink, graphite
     public var id: String { rawValue }
     public var name: String { rawValue == "none" ? "None" : rawValue.capitalized }
 }
@@ -283,10 +288,18 @@ public enum RemotePath {
 
     /// A single file or folder name we are willing to create or accept from a server listing.
     /// Rejects separators, NUL, CR/LF (FTP command injection) and the "." / ".." pseudo-entries.
+    /// Control characters (C0, DEL, C1) and the invisible bidi and direction marks that let a
+    /// name like "invoice\u{202E}gpj.app" display as an innocent "invoiceppa.jpg".
+    static func isUnsafeScalar(_ c: Unicode.Scalar) -> Bool {
+        let v = c.value
+        return v < 0x20 || v == 0x7F || (0x80...0x9F).contains(v) || v == 0x200E || v == 0x200F
+            || (0x202A...0x202E).contains(v) || (0x2066...0x2069).contains(v) || v == 0x061C || v == 0xFEFF
+    }
+
     public static func isSafeName(_ n: String) -> Bool {
         if n.isEmpty || n == "." || n == ".." { return false }
         // Scalars, not Characters: Swift treats "\r\n" as one Character, so contains("\n") misses it.
-        if n.unicodeScalars.contains(where: { $0 == "/" || $0.value == 0 || $0 == "\n" || $0 == "\r" }) { return false }
+        if n.unicodeScalars.contains(where: { $0 == "/" || isUnsafeScalar($0) }) { return false }
         return n.utf8.count <= 1024
     }
 

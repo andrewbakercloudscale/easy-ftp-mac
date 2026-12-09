@@ -26,6 +26,14 @@ public actor TransferQueue {
     private var localRoots: [UUID: URL] = [:]
     private var interruptedBySystem: Set<UUID> = []
 
+    /// The folder a download batch was aimed at. Survives a restart through the saved plan,
+    /// so a retried download is still held inside it.
+    private func downloadRoot(_ batch: UUID) -> URL? {
+        if let r = localRoots[batch] { return r }
+        guard let b = batches[batch], b.plan.direction == .download, !b.plan.destination.isEmpty else { return nil }
+        return URL(fileURLWithPath: b.plan.destination)
+    }
+
     private weak var prompter: ConnectionPrompter?
     private weak var resolver: ConflictResolver?
     private var onChange: (@Sendable (Snapshot) -> Void)?
@@ -444,7 +452,7 @@ public actor TransferQueue {
                 if fm.fileExists(atPath: j.localPath, isDirectory: &isDir) {
                     if !isDir.boolValue { throw FTPError.alreadyExists("A file named \(j.name) is where the folder should go.") }
                 } else {
-                    if let root = localRoots[j.batchID], !LocalPath.isInside(URL(fileURLWithPath: j.localPath).deletingLastPathComponent(), root: root) {
+                    if let root = downloadRoot(j.batchID), !LocalPath.isInside(URL(fileURLWithPath: j.localPath).deletingLastPathComponent(), root: root) {
                         throw FTPError.invalidPath("\(j.name) would be created outside the folder you chose.")
                     }
                     do { try fm.createDirectory(atPath: j.localPath, withIntermediateDirectories: false) } catch { throw error.asFTPError }
@@ -482,7 +490,10 @@ public actor TransferQueue {
             Task { await self?.progress(id, bytes: bytes, started: started) }
         }
         let snapshot = j
-        let root = localRoots[j.batchID]
+        let root = downloadRoot(j.batchID)
+        if j.direction == .download && root == nil {
+            throw FTPError.invalidPath("This download no longer knows which folder it belongs in. Queue it again.")
+        }
         let result = try await conn.run(token) { b, c in
             if snapshot.direction == .upload {
                 return try TransferEngine.upload(snapshot, backend: b, cancel: c, progress: progress) { phase in

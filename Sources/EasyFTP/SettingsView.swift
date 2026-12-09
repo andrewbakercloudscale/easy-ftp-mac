@@ -255,8 +255,52 @@ struct DiagnosticsSettings: View {
             }
             Section("Updates") {
                 UpdateBox()
+                UpdateSourceSettings()
             }
         }
         .formStyle(.grouped)
+    }
+}
+
+/// Lets an organisation point updates at its own S3 bucket (or any web server) instead of
+/// GitHub. The signature check is unchanged, so a feed cannot install a build this copy's
+/// developer did not sign.
+struct UpdateSourceSettings: View {
+    @Environment(AppModel.self) private var app
+    @AppStorage(Updater.feedKey) private var feed = ""
+    @State private var useFeed = false
+    @State private var draft = ""
+
+    var body: some View {
+        Picker("Update source", selection: $useFeed) {
+            Text("GitHub Releases").tag(false)
+            Text("Your own S3 bucket or web server").tag(true)
+        }
+        .onAppear { useFeed = !feed.isEmpty; draft = feed }
+        .onChange(of: useFeed) { _, v in if !v { feed = ""; app.updateStatus = nil } }
+        if useFeed {
+            HStack {
+                TextField("Feed", text: $draft, prompt: Text("s3://bucket/easy-ftp/ or https://updates.example.com/easy-ftp/"))
+                    .textFieldStyle(.house).font(.callout.monospaced())
+                    .onSubmit(apply)
+                Button("Save & Check", action: apply).disabled(Updater.feedURL(draft) == nil)
+            }
+            if !draft.isEmpty, Updater.feedURL(draft) == nil {
+                Label("Use s3://bucket/folder, or an http(s) address of the folder or its latest.json.", systemImage: "exclamationmark.triangle.fill")
+                    .font(.caption).foregroundStyle(.orange)
+            } else if let u = Updater.feedURL(draft) {
+                Text("Reads \(u.absoluteString)").font(.caption.monospaced()).foregroundStyle(.secondary).textSelection(.enabled)
+            }
+            Text("The folder holds latest.json — {\"version\": \"2.0.1\", \"zip\": \"CloudScale-Easy-FTP-2.0.1.zip\", \"notes\": \"…\"} — and the zip beside it, both readable without signing in. scripts/build-app.sh --zip writes both. Updates are still installed only when signed by the same developer as this copy.")
+                .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    private func apply() {
+        guard Updater.feedURL(draft) != nil else { return }
+        feed = draft.trimmingCharacters(in: .whitespacesAndNewlines)
+        Log.shared.notice("update", "Update source changed", ["source": .sensitive(Updater.source.title)])
+        app.updateStatus = nil
+        app.checkForUpdates(userInitiated: true)
     }
 }

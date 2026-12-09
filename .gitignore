@@ -7,3 +7,5 @@ Vendor/libssh2/lib/
 TestServers/certs/*.key
 TestServers/keys/
 .DS_Store
+TestServers/certs/
+TestServers/authorized_keys

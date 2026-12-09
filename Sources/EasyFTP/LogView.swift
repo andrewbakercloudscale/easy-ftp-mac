@@ -85,23 +85,22 @@ struct LogView: View {
                 ForEach(LogLevel.allCases) { Text($0.title).tag($0) }
             }
             .labelsHidden()
+            .controlSize(.large)
             .fixedSize()
             .help("Show this level and above")
             Picker("Area", selection: $category) {
                 ForEach(categories, id: \.self) { Text($0 == "All" ? "All areas" : $0).tag($0) }
             }
             .labelsHidden()
+            .controlSize(.large)
             .fixedSize()
-            HStack(spacing: 6) {
+            HouseFieldBody { HStack(spacing: 6) {
                 Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
                 TextField("Search log", text: $search).textFieldStyle(.plain)
                 if !search.isEmpty {
                     Button { search = "" } label: { Image(systemName: "xmark.circle.fill").foregroundStyle(.tertiary) }.buttonStyle(.plain)
                 }
-            }
-            .padding(.horizontal, 8).padding(.vertical, 4)
-            .background(RoundedRectangle(cornerRadius: 6).fill(Color(nsColor: .controlBackgroundColor)))
-            .overlay(RoundedRectangle(cornerRadius: 6).stroke(Color.secondary.opacity(0.25)))
+            } }
             .frame(minWidth: 160, maxWidth: 280)
             Toggle("Follow", isOn: $follow).toggleStyle(.checkbox).fixedSize()
             Spacer(minLength: 8)

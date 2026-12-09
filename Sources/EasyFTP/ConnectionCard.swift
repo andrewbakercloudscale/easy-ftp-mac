@@ -8,6 +8,10 @@ struct ConnectionCard: View {
     @Environment(AppModel.self) private var app
     let ws: Workspace
     @State private var search = ""
+    /// A tile click only chooses a host; connecting is always a second, deliberate step
+    /// (the Connect button, Return or a double-click), and a production host asks first.
+    @State private var chosen: UUID?
+    @AppStorage("hostSort") private var sort: HostSort = .recent
 
     var body: some View {
         ScrollView {
@@ -17,10 +21,24 @@ struct ConnectionCard: View {
                     HStack {
                         Text("Saved hosts").font(.headline)
                         Spacer()
-                        TextField("Search", text: $search).textFieldStyle(.roundedBorder).frame(maxWidth: 160)
+                        Picker("Sort", selection: $sort) {
+                            ForEach(HostSort.allCases) { Text($0.title).tag($0) }
+                        }
+                        .labelsHidden().controlSize(.large).fixedSize().help("Sort saved hosts")
+                        TextField("Search hosts", text: $search).textFieldStyle(.house).frame(maxWidth: 180)
                     }
-                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 190), spacing: 10)], spacing: 10) {
-                        ForEach(filtered) { p in ProfileTile(profile: p, ws: ws) }
+                    ForEach(groups, id: \.tag) { g in
+                        if sort.byTag {
+                            HStack(spacing: 6) {
+                                if g.tag.isEmpty { Text("No tag").font(.caption.weight(.semibold)).foregroundStyle(.secondary) }
+                                else { EnvironmentBadge(text: g.tag, compact: true) }
+                                Text("\(g.hosts.count)").font(.caption).foregroundStyle(.secondary)
+                            }
+                            .padding(.top, 4)
+                        }
+                        LazyVGrid(columns: [GridItem(.adaptive(minimum: 190), spacing: 10)], spacing: 10) {
+                            ForEach(g.hosts) { p in ProfileTile(profile: p, ws: ws, chosen: $chosen) }
+                        }
                     }
                 } else {
                     emptyState
@@ -42,6 +60,8 @@ struct ConnectionCard: View {
                     } label: { Label("From SSH Config", systemImage: "terminal") }
                     .controlSize(.large)
                     .fixedSize()
+                    Spacer(minLength: 0)
+                    PermissionsButton()
                 }
             }
             .padding(20)
@@ -51,9 +71,24 @@ struct ConnectionCard: View {
     }
 
     private var filtered: [HostProfile] {
-        let all = app.profileList.sorted { ($0.lastUsed ?? .distantPast) > ($1.lastUsed ?? .distantPast) }
+        let all = app.profileList.sorted(by: sort.within)
         guard !search.isEmpty else { return all }
-        return all.filter { $0.displayName.localizedCaseInsensitiveContains(search) || $0.host.localizedCaseInsensitiveContains(search) }
+        return all.filter {
+            $0.displayName.localizedCaseInsensitiveContains(search) || $0.host.localizedCaseInsensitiveContains(search)
+                || ($0.environmentLabel ?? "").localizedCaseInsensitiveContains(search) || ($0.sshAlias ?? "").localizedCaseInsensitiveContains(search)
+        }
+    }
+
+    /// One group of everything, or one per tag (untagged last) when sorting by tag.
+    private var groups: [(tag: String, hosts: [HostProfile])] {
+        let list = filtered
+        guard sort.byTag else { return [("", list)] }
+        let byTag = Dictionary(grouping: list) { ($0.environmentLabel ?? "").uppercased() }
+        let tags = byTag.keys.sorted { a, b in
+            if a.isEmpty != b.isEmpty { return !a.isEmpty }
+            return NaturalSort.less(a, b)
+        }
+        return tags.map { ($0, byTag[$0] ?? []) }
     }
 
     @ViewBuilder private var status: some View {
@@ -87,16 +122,23 @@ struct ConnectionCard: View {
         case .disconnected:
             VStack(alignment: .leading, spacing: 4) {
                 Text("Not connected").font(.title3.weight(.semibold))
-                Text(ws.profile.map { "Last used: \($0.displayName). Easy FTP never reconnects on its own after a restart." } ?? "Choose a host to browse it here, beside your Mac.")
+                Text(target == nil ? "Choose a saved host below, then press Connect. Nothing connects on a single click." :
+                        "Easy FTP never connects on its own. Press Connect, Return, or double-click a host.")
                     .font(.callout).foregroundStyle(.secondary)
-                if let p = ws.profile {
-                    Button { ws.connect(app.profiles.profile(p.id) ?? p, app: app) } label: { Label("Connect to \(p.displayName)", systemImage: "bolt.horizontal.fill") }
+                if let p = target {
+                    Button { app.connectConfirmed(p, in: ws) } label: { Label("Connect to \(p.displayName)", systemImage: "bolt.horizontal.fill") }
                         .controlSize(.large).padding(.top, 6).keyboardShortcut(.defaultAction).buttonStyle(.housePrimary)
                 }
             }
         case .connected:
             EmptyView()
         }
+    }
+
+    /// The chosen tile, else the host this tab used last.
+    private var target: HostProfile? {
+        if let id = chosen, let p = app.profiles.profile(id) { return p }
+        return ws.profile.flatMap { app.profiles.profile($0.id) ?? $0 }
     }
 
     private func isBlockingSecurity(_ e: FTPError) -> Bool { if case .hostKeyChanged = e { return true }; return false }
@@ -110,14 +152,42 @@ struct ConnectionCard: View {
     }
 }
 
+/// Saved-host order. Clicking a tile only chooses it, so a recent-first order no longer
+/// moves a tile from under the pointer between clicks.
+enum HostSort: String, CaseIterable, Identifiable {
+    case recent, name, tagRecent, tagName
+    var id: String { rawValue }
+    var title: String {
+        switch self {
+        case .recent: "Recently connected"
+        case .name: "Name"
+        case .tagRecent: "Tag, then recent"
+        case .tagName: "Tag, then name"
+        }
+    }
+    var byTag: Bool { self == .tagRecent || self == .tagName }
+    func within(_ a: HostProfile, _ b: HostProfile) -> Bool {
+        if self == .recent || self == .tagRecent {
+            let x = a.lastUsed ?? .distantPast, y = b.lastUsed ?? .distantPast
+            if x != y { return x > y }
+        }
+        return NaturalSort.less(a.displayName, b.displayName)
+    }
+}
+
 struct ProfileTile: View {
     @Environment(AppModel.self) private var app
     let profile: HostProfile
     let ws: Workspace
+    @Binding var chosen: UUID?
     @State private var hover = false
 
+    private var isChosen: Bool { chosen == profile.id }
+
     var body: some View {
-        Button { ws.connect(profile, app: app) } label: {
+        Button {
+            if NSApp.currentEvent?.clickCount == 2 { app.connectConfirmed(profile, in: ws) } else { chosen = profile.id }
+        } label: {
             HStack(alignment: .top, spacing: 10) {
                 RoundedRectangle(cornerRadius: 3).fill(profile.color.color).frame(width: 5)
                 VStack(alignment: .leading, spacing: 3) {
@@ -136,15 +206,15 @@ struct ProfileTile: View {
             }
             .padding(10)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(RoundedRectangle(cornerRadius: 10).fill(Color.primary.opacity(hover ? 0.08 : 0.04)))
-            .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(profile.color.color.opacity(hover ? 0.6 : 0.2)))
+            .background(RoundedRectangle(cornerRadius: 10).fill(isChosen ? Color.accentColor.opacity(0.14) : Color.primary.opacity(hover ? 0.08 : 0.04)))
+            .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(isChosen ? Color.accentColor : profile.color.color.opacity(hover ? 0.6 : 0.2), lineWidth: isChosen ? 2 : 1))
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .onHover { hover = $0 }
         .contextMenu {
-            Button("Connect") { ws.connect(profile, app: app) }
-            Button("Connect in New Tab") { app.newTab(profile: profile) }
+            Button("Connect") { app.connectConfirmed(profile, in: ws) }
+            Button("Connect in New Tab") { if app.confirmProduction(profile) { app.newTab(profile: profile) } }
             Button("Edit…") { app.editingIsNew = false; app.editingProfile = profile }
             Button("Duplicate") { var c = profile; c.id = UUID(); c.label += " copy"; c.lastUsed = nil; app.save(c) }
             Divider()
@@ -156,7 +226,9 @@ struct ProfileTile: View {
                 if a.runModal() == .alertFirstButtonReturn { app.delete(profile) }
             }
         }
-        .accessibilityLabel("Connect to \(profile.displayName), \(profile.protocolKind.name)\(profile.environmentLabel.map { ", \($0)" } ?? "")")
+        .accessibilityAddTraits(isChosen ? .isSelected : [])
+        .accessibilityHint("Click to choose, double-click to connect")
+        .accessibilityLabel("\(profile.displayName), \(profile.protocolKind.name)\(profile.environmentLabel.map { ", \($0)" } ?? "")")
     }
 
     private var subtitle: String {
@@ -182,7 +254,7 @@ struct ManualPathView: View {
                     .font(.callout).foregroundStyle(.secondary)
                 GroupBox("Upload selected Mac files to folder") {
                     HStack {
-                        TextField("/absolute/remote/folder", text: $remoteDir).textFieldStyle(.roundedBorder).font(.body.monospaced())
+                        TextField("/absolute/remote/folder", text: $remoteDir).textFieldStyle(.house).font(.body.monospaced())
                         Button("Upload") {
                             guard RemotePath.isSafePath(remoteDir) else { app.show(.warning, "Enter an absolute folder path"); return }
                             app.upload(ws, to: remoteDir)
@@ -191,7 +263,7 @@ struct ManualPathView: View {
                 }
                 GroupBox("Download a remote file to the Mac folder") {
                     HStack {
-                        TextField("/absolute/remote/file", text: $remoteFile).textFieldStyle(.roundedBorder).font(.body.monospaced())
+                        TextField("/absolute/remote/file", text: $remoteFile).textFieldStyle(.house).font(.body.monospaced())
                         Button("Download") {
                             guard RemotePath.isSafePath(remoteFile), RemotePath.isSafeName(RemotePath.name(remoteFile)) else { app.show(.warning, "Enter an absolute file path"); return }
                             let e = DirectoryEntry(name: RemotePath.name(remoteFile), path: remoteFile, kind: .file)

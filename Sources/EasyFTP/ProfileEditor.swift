@@ -22,111 +22,142 @@ struct ProfileEditor: View {
             }
             .padding(16)
             Divider()
-            Form {
-                Section("Connection") {
-                    TextField("Label", text: $profile.label, prompt: Text("e.g. Production web"))
-                    Picker("Protocol", selection: Binding(get: { profile.protocolKind }, set: { setProtocol($0) })) {
-                        ForEach(ProtocolKind.allCases) { Text($0.name).tag($0) }
-                    }
-                    if profile.protocolKind.isSSH {
-                        Picker("SSH config alias", selection: Binding(get: { profile.sshAlias ?? "" }, set: { profile.sshAlias = $0.isEmpty ? nil : $0 })) {
-                            Text("None (enter host below)").tag("")
-                            ForEach(aliases, id: \.self) { Text($0).tag($0) }
-                        }
-                        .help("Uses HostName, Port, User, IdentityFile and ProxyCommand from ~/.ssh/config. Host keys are still verified by Easy FTP.")
-                        if let a = profile.sshAlias, let r = SSHConfig().resolve(a) {
-                            LabeledContent("Resolves to") {
-                                Text("\(r.user ?? NSUserName())@\(r.hostName):\(r.port ?? 22)\(r.proxyCommand != nil ? " via ProxyCommand" : "")")
-                                    .font(.caption.monospaced()).foregroundStyle(.secondary).textSelection(.enabled)
+            ScrollView {
+                VStack(alignment: .leading, spacing: 18) {
+                    EditorSection("Connection", symbol: "network") {
+                        EditorRow("Label") { TextField("", text: $profile.label, prompt: Text("e.g. Production web")).textFieldStyle(.house) }
+                        EditorRow("Protocol") {
+                            Picker("", selection: Binding(get: { profile.protocolKind }, set: { setProtocol($0) })) {
+                                ForEach(ProtocolKind.allCases) { Text($0.name).tag($0) }
                             }
+                            .labelsHidden().controlSize(.large).fixedSize()
                         }
-                    }
-                    if profile.sshAlias?.isEmpty ?? true {
-                        TextField("Host", text: $profile.host, prompt: Text("host.example.com"))
-                        TextField("Port", value: $profile.port, format: .number.grouping(.never))
-                    }
-                    TextField("User name", text: $profile.username, prompt: Text(profile.sshAlias != nil ? "from alias" : (profile.protocolKind.isSSH ? NSUserName() : "required")))
-                }
-                Section("Sign-in") {
-                    if profile.protocolKind.isSSH {
-                        Picker("Method", selection: $profile.auth) {
-                            ForEach(AuthMethod.allCases) { Text($0.name).tag($0) }
-                        }
-                    }
-                    if !profile.protocolKind.isSSH || profile.auth == .password || profile.auth == .keyboardInteractive {
-                        SecureField(hasStoredPassword ? "Password (saved — leave blank to keep)" : "Password", text: $password)
-                        Toggle("Save password in Keychain", isOn: $savePassword)
-                        if hasStoredPassword {
-                            Button("Forget saved password") { Keychain.delete(profile.id); hasStoredPassword = false }
-                        }
-                    }
-                    if profile.protocolKind.isSSH && profile.auth == .publicKey {
-                        HStack {
-                            TextField("Private key", text: Binding(get: { profile.keyPath ?? "" }, set: { profile.keyPath = $0.isEmpty ? nil : $0 }),
-                                      prompt: Text(profile.sshAlias != nil ? "from alias, or ~/.ssh defaults" : "~/.ssh/id_ed25519"))
-                                .font(.body.monospaced())
-                            Button("Choose…") { chooseKey() }
-                        }
-                        Text("Easy FTP stores the key's location only. If it has a passphrase you'll be asked, and can save it in the Keychain.")
-                            .font(.caption).foregroundStyle(.secondary)
-                    }
-                    if profile.protocolKind.isSSH && profile.auth == .agent {
-                        Text("Uses the keys loaded in your SSH agent (ssh-add -l).").font(.caption).foregroundStyle(.secondary)
-                    }
-                }
-                if profile.protocolKind == .scp {
-                    Section("SCP") {
-                        Toggle("Server has no SFTP (SCP only)", isOn: $profile.scpOnly)
-                        Text(profile.scpOnly
-                             ? "Copies single files with legacy SCP to and from typed paths. No listing, no folders, no resume, no safe replace."
-                             : "Copies with legacy SCP; browsing, renames and the safe-replace step use the same host's SFTP.")
-                            .font(.caption).foregroundStyle(.secondary)
-                    }
-                }
-                if profile.protocolKind == .ftp {
-                    Section {
-                        Label("Your password and files cross the network unencrypted and can be read by anyone on the path.", systemImage: "lock.open.fill")
-                            .foregroundStyle(.orange)
-                        Toggle("I understand; allow unencrypted FTP for this host", isOn: $profile.plainFTPAcknowledged)
-                    } header: { Text("Unencrypted FTP") }
-                }
-                if profile.protocolKind == .ftpsExplicit || profile.protocolKind == .ftpsImplicit {
-                    Section("Certificates") {
-                        HStack {
-                            TextField("Extra CA certificate (optional)", text: Binding(get: { profile.customCAPath ?? "" }, set: { profile.customCAPath = $0.isEmpty ? nil : $0 }))
-                                .font(.body.monospaced())
-                            Button("Choose…") { chooseCA() }
-                        }
-                        Text("For servers signed by a private CA. The certificate chain and host name are always checked; invalid, expired and self-signed certificates are refused, with no fallback to plain FTP.")
-                            .font(.caption).foregroundStyle(.secondary)
-                    }
-                }
-                Section("Workspace") {
-                    LabeledContent("Colour") {
-                        HStack(spacing: 6) {
-                            ForEach(WorkspaceColor.allCases) { c in
-                                Button { profile.color = c } label: {
-                                    Circle().fill(c == .none ? Color.clear : c.color).frame(width: 18, height: 18)
-                                        .overlay(Circle().strokeBorder(c == .none ? Color.secondary : Color.clear, style: StrokeStyle(lineWidth: 1, dash: [2])))
-                                        .overlay(Circle().strokeBorder(Color.primary, lineWidth: profile.color == c ? 2 : 0).padding(-3))
+                        if profile.protocolKind.isSSH {
+                            EditorRow("SSH alias", hint: "Uses HostName, Port, User, IdentityFile and ProxyCommand from ~/.ssh/config. Host keys are still verified by Easy FTP.") {
+                                VStack(alignment: .leading, spacing: 4) {
+                                    Picker("", selection: Binding(get: { profile.sshAlias ?? "" }, set: { profile.sshAlias = $0.isEmpty ? nil : $0 })) {
+                                        Text("None (enter host below)").tag("")
+                                        ForEach(aliases, id: \.self) { Text($0).tag($0) }
+                                    }
+                                    .labelsHidden().controlSize(.large).fixedSize()
+                                    if let a = profile.sshAlias, let r = SSHConfig().resolve(a) {
+                                        Text("\(r.user ?? NSUserName())@\(r.hostName):\(r.port ?? 22)\(r.proxyCommand != nil ? " via ProxyCommand" : "")")
+                                            .font(.caption.monospaced()).foregroundStyle(.secondary).textSelection(.enabled)
+                                    }
                                 }
-                                .buttonStyle(.plain).help(c.name).accessibilityLabel("Colour \(c.name)")
+                            }
+                        }
+                        if profile.sshAlias?.isEmpty ?? true {
+                            EditorRow("Host") {
+                                HStack(spacing: 10) {
+                                    TextField("", text: $profile.host, prompt: Text("host.example.com")).textFieldStyle(.house)
+                                    Text("Port").foregroundStyle(.secondary)
+                                    TextField("", value: $profile.port, format: .number.grouping(.never)).textFieldStyle(.house).frame(width: 70)
+                                }
+                            }
+                        }
+                        EditorRow("User name") {
+                            TextField("", text: $profile.username, prompt: Text(profile.sshAlias != nil ? "from alias" : (profile.protocolKind.isSSH ? NSUserName() : "required"))).textFieldStyle(.house)
+                        }
+                    }
+                    EditorSection("Sign-in", symbol: "key.fill") {
+                        if profile.protocolKind.isSSH {
+                            EditorRow("Method") {
+                                Picker("", selection: $profile.auth) { ForEach(AuthMethod.allCases) { Text($0.name).tag($0) } }
+                                    .labelsHidden().controlSize(.large).fixedSize()
+                            }
+                        }
+                        if !profile.protocolKind.isSSH || profile.auth == .password || profile.auth == .keyboardInteractive {
+                            EditorRow("Password") {
+                                VStack(alignment: .leading, spacing: 6) {
+                                    SecureField("", text: $password, prompt: Text(hasStoredPassword ? "Saved — leave blank to keep" : "Password")).textFieldStyle(.house)
+                                    HStack {
+                                        Toggle("Save in Keychain", isOn: $savePassword).toggleStyle(.checkbox)
+                                        Spacer()
+                                        if hasStoredPassword { Button("Forget Saved Password") { Keychain.delete(profile.id); hasStoredPassword = false }.controlSize(.small) }
+                                    }
+                                }
+                            }
+                        }
+                        if profile.protocolKind.isSSH && profile.auth == .publicKey {
+                            EditorRow("Private key", hint: "Easy FTP stores the key's location only. If it has a passphrase you'll be asked, and can save it in the Keychain.") {
+                                HStack {
+                                    TextField("", text: Binding(get: { profile.keyPath ?? "" }, set: { profile.keyPath = $0.isEmpty ? nil : $0 }),
+                                              prompt: Text(profile.sshAlias != nil ? "from alias, or ~/.ssh defaults" : "~/.ssh/id_ed25519"))
+                                        .textFieldStyle(.house).font(.callout.monospaced()).truncationMode(.head)
+                                    Button("Choose…") { chooseKey() }
+                                }
+                            }
+                        }
+                        if profile.protocolKind.isSSH && profile.auth == .agent {
+                            EditorNote("Uses the keys loaded in your SSH agent (ssh-add -l).")
+                        }
+                    }
+                    if profile.protocolKind == .scp {
+                        EditorSection("SCP", symbol: "arrow.left.arrow.right") {
+                            Toggle("Server has no SFTP (SCP only)", isOn: $profile.scpOnly).toggleStyle(.checkbox)
+                            EditorNote(profile.scpOnly
+                                 ? "Copies single files with legacy SCP to and from typed paths. No listing, no folders, no resume, no safe replace."
+                                 : "Copies with legacy SCP; browsing, renames and the safe-replace step use the same host's SFTP.")
+                        }
+                    }
+                    if profile.protocolKind == .ftp {
+                        EditorSection("Unencrypted FTP", symbol: "lock.open.fill", tint: .orange) {
+                            Text("Your password and files cross the network unencrypted and can be read by anyone on the path.")
+                                .foregroundStyle(.orange).fixedSize(horizontal: false, vertical: true)
+                            Toggle("I understand; allow unencrypted FTP for this host", isOn: $profile.plainFTPAcknowledged).toggleStyle(.checkbox)
+                        }
+                    }
+                    if profile.protocolKind == .ftpsExplicit || profile.protocolKind == .ftpsImplicit {
+                        EditorSection("Certificates", symbol: "checkmark.seal.fill") {
+                            EditorRow("Extra CA", hint: "For servers signed by a private CA. The chain and host name are always checked; invalid, expired and self-signed certificates are refused, with no fallback to plain FTP.") {
+                                HStack {
+                                    TextField("", text: Binding(get: { profile.customCAPath ?? "" }, set: { profile.customCAPath = $0.isEmpty ? nil : $0 }), prompt: Text("optional"))
+                                        .textFieldStyle(.house).font(.callout.monospaced()).truncationMode(.head)
+                                    Button("Choose…") { chooseCA() }
+                                }
                             }
                         }
                     }
-                    TextField("Environment label", text: Binding(get: { profile.environmentLabel ?? "" }, set: { profile.environmentLabel = $0.isEmpty ? nil : String($0.prefix(12)).uppercased() }),
-                              prompt: Text("e.g. PROD, STAGING"))
-                    HStack {
-                        TextField("Mac start folder", text: Binding(get: { profile.localStart ?? "" }, set: { profile.localStart = $0.isEmpty ? nil : $0 }), prompt: Text("current folder"))
-                        Button("Choose…") { chooseLocalStart() }
+                    EditorSection("Workspace", symbol: "paintpalette.fill") {
+                        EditorRow("Colour", top: true) {
+                            LazyVGrid(columns: Array(repeating: GridItem(.fixed(22), spacing: 6), count: 14), alignment: .leading, spacing: 8) {
+                                ForEach(WorkspaceColor.allCases) { c in
+                                    Button { profile.color = c } label: {
+                                        Circle().fill(c == .none ? Color.clear : c.color).frame(width: 20, height: 20)
+                                            .overlay(Circle().strokeBorder(c == .none ? Color.secondary : Color.clear, style: StrokeStyle(lineWidth: 1, dash: [2])))
+                                            .overlay(Circle().strokeBorder(Color.primary, lineWidth: profile.color == c ? 2 : 0).padding(-3))
+                                            .contentShape(Circle())
+                                    }
+                                    .buttonStyle(.plain).help(c.name).accessibilityLabel("Colour \(c.name)")
+                                }
+                            }
+                        }
+                        EditorRow("Tag", hint: "Shown on the tab and host tile; hosts can be grouped by tag. A PROD tag asks before every connect.") {
+                            TextField("", text: Binding(get: { profile.environmentLabel ?? "" }, set: { profile.environmentLabel = $0.isEmpty ? nil : String($0.prefix(12)).uppercased() }),
+                                      prompt: Text("e.g. PROD, UAT, QA, TEST")).textFieldStyle(.house).frame(maxWidth: 220)
+                        }
+                        EditorRow("Mac folder") {
+                            HStack {
+                                TextField("", text: Binding(get: { profile.localStart ?? "" }, set: { profile.localStart = $0.isEmpty ? nil : $0 }), prompt: Text("current folder"))
+                                    .textFieldStyle(.house).truncationMode(.head)
+                                Button("Choose…") { chooseLocalStart() }
+                            }
+                        }
+                        EditorRow("Host folder") {
+                            TextField("", text: Binding(get: { profile.remoteStart ?? "" }, set: { profile.remoteStart = $0.isEmpty ? nil : $0 }), prompt: Text("home folder")).textFieldStyle(.house)
+                        }
+                        EditorRow("Navigation", hint: "Easy FTP 1's directory synchronisation: moving into a sub-folder on one side follows on the other.") {
+                            Toggle("Linked navigation", isOn: $profile.linkedNavigation).toggleStyle(.checkbox)
+                        }
+                        EditorRow("Notes") {
+                            TextField("", text: $profile.notes, prompt: Text("optional"), axis: .vertical).lineLimit(2...4).textFieldStyle(.house)
+                        }
                     }
-                    TextField("Host start folder", text: Binding(get: { profile.remoteStart ?? "" }, set: { profile.remoteStart = $0.isEmpty ? nil : $0 }), prompt: Text("home folder"))
-                    Toggle("Linked navigation", isOn: $profile.linkedNavigation)
-                        .help("Easy FTP 1's directory synchronisation: moving into a sub-folder on one side follows on the other.")
-                    TextField("Notes", text: $profile.notes, axis: .vertical).lineLimit(1...3)
                 }
+                .padding(20)
             }
-            .formStyle(.grouped)
+            .background(Color(nsColor: .windowBackgroundColor))
             Divider()
             HStack {
                 if let error { Label(error, systemImage: "exclamationmark.triangle.fill").foregroundStyle(.orange).font(.callout).lineLimit(2) }
@@ -136,7 +167,7 @@ struct ProfileEditor: View {
             }
             .padding(14)
         }
-        .frame(width: 560, height: 680)
+        .frame(width: 620, height: 720)
         .onAppear { hasStoredPassword = Keychain.get(profile.id, kind: .password) != nil }
     }
 
@@ -185,4 +216,60 @@ struct ProfileEditor: View {
         p.canChooseFiles = false
         if p.runModal() == .OK, let u = p.url { profile.localStart = u.path }
     }
+}
+
+/// One card of the host editor: a titled group with a quiet background and a hairline.
+private struct EditorSection<Content: View>: View {
+    let title: String
+    let symbol: String
+    var tint: Color = .accentColor
+    @ViewBuilder var content: Content
+    init(_ title: String, symbol: String, tint: Color = .accentColor, @ViewBuilder content: () -> Content) {
+        self.title = title; self.symbol = symbol; self.tint = tint; self.content = content()
+    }
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Label(title, systemImage: symbol).font(.headline).foregroundStyle(.primary)
+                .labelStyle(TintedIconLabel(tint: tint))
+            VStack(alignment: .leading, spacing: 12) { content }
+                .padding(14)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(RoundedRectangle(cornerRadius: 10).fill(Color(nsColor: .controlBackgroundColor)))
+                .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(Color.secondary.opacity(0.18)))
+        }
+    }
+}
+
+private struct TintedIconLabel: LabelStyle {
+    let tint: Color
+    func makeBody(configuration: Configuration) -> some View {
+        HStack(spacing: 7) { configuration.icon.foregroundStyle(tint).font(.callout); configuration.title }
+    }
+}
+
+/// A label column (fixed width, top-aligned) beside its control, with an optional hint under it.
+private struct EditorRow<Content: View>: View {
+    let label: String
+    var hint: String?
+    var top = false
+    @ViewBuilder var content: Content
+    init(_ label: String, hint: String? = nil, top: Bool = false, @ViewBuilder content: () -> Content) {
+        self.label = label; self.hint = hint; self.top = top; self.content = content()
+    }
+    var body: some View {
+        HStack(alignment: top ? .center : .firstTextBaseline, spacing: 12) {
+            Text(label).foregroundStyle(.secondary).frame(width: 96, alignment: .trailing)
+            VStack(alignment: .leading, spacing: 4) {
+                content
+                if let hint { Text(hint).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true) }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+    }
+}
+
+private struct EditorNote: View {
+    let text: String
+    init(_ text: String) { self.text = text }
+    var body: some View { Text(text).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true) }
 }

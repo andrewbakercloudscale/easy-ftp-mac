@@ -76,6 +76,9 @@ public struct ConnectionTarget: Sendable {
         var ids: [String] = p.keyPath.map { [$0] } ?? []
         var proxy: String?
         if let alias = p.sshAlias, !alias.isEmpty, p.protocolKind.isSSH {
+            guard SSHConfig.isSafeToken(alias) else {
+                throw FTPError.invalidPath("The SSH alias holds characters that are not allowed in a host name.")
+            }
             let cfg = config ?? SSHConfig()
             guard let r = cfg.resolve(alias) else {
                 throw FTPError.connectionFailed("The SSH alias '\(alias)' is not in ~/.ssh/config.")
@@ -87,7 +90,13 @@ public struct ConnectionTarget: Sendable {
             if let rp = r.port { port = rp }
             if user.isEmpty { user = r.user ?? NSUserName() }
             if ids.isEmpty { ids = r.identityFiles }
-            if let pc = r.proxyCommand { proxy = SSHConfig.expandProxy(pc, host: host, port: port, user: user) }
+            if let pc = r.proxyCommand {
+                // The command runs under /bin/sh: never splice in a name that could break out of it.
+                guard SSHConfig.isSafeToken(host), SSHConfig.isSafeToken(user) else {
+                    throw FTPError.invalidPath("The host or user name holds characters that are not allowed with a ProxyCommand.")
+                }
+                proxy = SSHConfig.expandProxy(pc, host: host, port: port, user: user)
+            }
         }
         if user.isEmpty && p.protocolKind.isSSH { user = NSUserName() }
         if ids.isEmpty && p.protocolKind.isSSH && p.auth == .publicKey {

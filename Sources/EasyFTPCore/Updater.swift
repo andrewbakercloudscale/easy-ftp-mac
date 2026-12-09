@@ -9,6 +9,63 @@ public enum Updater {
     public static let bundleID = "consulting.cloudscale.easyftp"
     public static var releasesPage: URL { URL(string: "https://github.com/\(repo)/releases")! }
 
+    /// UserDefaults key for a custom update feed. Empty means GitHub Releases.
+    public static let feedKey = "updateFeedURL"
+
+    /// Where updates come from: GitHub Releases, or a feed the organisation hosts itself
+    /// (an S3 bucket, MinIO or any web server) holding `latest.json` beside the zips.
+    /// Whatever the source, an update installs only if it is signed by the same developer
+    /// as the running copy, so a feed can offer only builds this copy would accept anyway.
+    public enum Source: Sendable, Equatable {
+        case gitHub
+        case feed(URL)
+        public var title: String {
+            switch self {
+            case .gitHub: "GitHub Releases"
+            case .feed(let u): u.host ?? u.absoluteString
+            }
+        }
+    }
+
+    public static var source: Source {
+        let raw = UserDefaults.standard.string(forKey: feedKey)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        guard !raw.isEmpty, let u = feedURL(raw) else { return .gitHub }
+        return .feed(u)
+    }
+
+    /// Turns what a person typed into the feed's latest.json address, or nil when it is not
+    /// usable. Accepts `s3://bucket/prefix`, a bucket or folder URL, or the latest.json URL.
+    public static func feedURL(_ raw: String) -> URL? {
+        var t = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        if t.lowercased().hasPrefix("s3://") {
+            let rest = t.dropFirst(5)
+            let bucket = rest.prefix { $0 != "/" }
+            guard !bucket.isEmpty, bucket.allSatisfy({ $0.isLetter || $0.isNumber || $0 == "-" || $0 == "." }) else { return nil }
+            t = "https://\(bucket).s3.amazonaws.com" + rest.dropFirst(bucket.count)
+        }
+        guard var u = URL(string: t), let scheme = u.scheme?.lowercased(), scheme == "https" || scheme == "http",
+              u.host?.isEmpty == false, u.user == nil, u.password == nil else { return nil }
+        if u.pathExtension.lowercased() != "json" { u = u.appendingPathComponent("latest.json") }
+        return u
+    }
+
+    /// Reads a feed's latest.json: {"version": "2.0.1", "zip": "CloudScale-Easy-FTP-2.0.1.zip",
+    /// "notes": "...", "published": "2026-12-09T10:00:00Z"}. The zip may be relative to the
+    /// feed, and must be on the feed's own host.
+    public static func parseFeed(_ data: Data, base: URL) -> Release? {
+        guard let o = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let v = o["version"] as? String, isVersionTag(v) else { return nil }
+        let zip = (o["zip"] as? String).flatMap { URL(string: $0, relativeTo: base)?.absoluteURL }
+            .flatMap { u -> URL? in
+                guard let s = u.scheme?.lowercased(), s == "https" || s == "http", u.host?.lowercased() == base.host?.lowercased() else { return nil }
+                return u
+            }
+        let date = (o["published"] as? String).flatMap { ISO8601DateFormatter().date(from: $0) }
+        let page = (o["page"] as? String).flatMap { URL(string: $0) }.flatMap { $0.scheme == "https" ? $0 : nil }
+        return Release(version: v.hasPrefix("v") ? String(v.dropFirst()) : v, notes: o["notes"] as? String ?? "",
+                       page: page, zip: zip, published: date)
+    }
+
     public struct Release: Sendable, Equatable {
         public let version: String
         public let notes: String
@@ -68,6 +125,7 @@ public enum Updater {
     }
 
     public static func check() async -> Status {
+        if case .feed(let url) = source { return await checkFeed(url) }
         var req = URLRequest(url: URL(string: "https://api.github.com/repos/\(repo)/releases/latest")!)
         req.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
         req.setValue("CloudScale-Easy-FTP/\(currentVersion)", forHTTPHeaderField: "User-Agent")
@@ -82,6 +140,27 @@ public enum Updater {
             guard code == 200 else { return .failed("GitHub answered HTTP \(code).") }
             guard let r = parse(data) else { return .failed("The latest release could not be read.") }
             Log.shared.info("update", "Checked for updates", ["current": .plain(currentVersion), "latest": .plain(r.version)])
+            return isNewer(r.version, than: currentVersion) ? .available(r) : .upToDate(r.version)
+        } catch {
+            Log.shared.error("update", "Update check failed", error: error)
+            return .failed(error.localizedDescription)
+        }
+    }
+
+    static func checkFeed(_ url: URL) async -> Status {
+        var req = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData)
+        req.setValue("CloudScale-Easy-FTP/\(currentVersion)", forHTTPHeaderField: "User-Agent")
+        req.timeoutInterval = 20
+        do {
+            let (data, resp) = try await URLSession.shared.data(for: req)
+            let code = (resp as? HTTPURLResponse)?.statusCode ?? 0
+            if code == 404 || code == 403 {
+                Log.shared.info("update", "Update feed has no latest.json", ["status": .plain(String(code))])
+                return code == 404 ? .noReleases : .failed("The update feed refused access (HTTP 403). Is latest.json public?")
+            }
+            guard code == 200 else { return .failed("The update feed answered HTTP \(code).") }
+            guard let r = parseFeed(data, base: url) else { return .failed("The update feed's latest.json could not be read.") }
+            Log.shared.info("update", "Checked for updates", ["source": .sensitive(url.host ?? ""), "current": .plain(currentVersion), "latest": .plain(r.version)])
             return isNewer(r.version, than: currentVersion) ? .available(r) : .upToDate(r.version)
         } catch {
             Log.shared.error("update", "Update check failed", error: error)

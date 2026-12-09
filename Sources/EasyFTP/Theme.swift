@@ -189,3 +189,29 @@ extension ButtonStyle where Self == HouseButtonStyle {
     static var house: HouseButtonStyle { HouseButtonStyle() }
     static var housePrimary: HouseButtonStyle { HouseButtonStyle(prominent: true) }
 }
+
+/// The house text field: a little taller than the system's rounded border (about 26 pt at
+/// regular size), on the text background with a visible hairline, so it never blends into
+/// the panel it sits on.
+struct HouseTextFieldStyle: TextFieldStyle {
+    func _body(configuration: TextField<Self._Label>) -> some View {
+        HouseFieldBody { configuration.textFieldStyle(.plain) }
+    }
+}
+
+/// The same frame for a field built by hand (a search box with an icon and a clear button).
+struct HouseFieldBody<Content: View>: View {
+    @Environment(\.isFocused) private var focused
+    @ViewBuilder var content: Content
+    var body: some View {
+        content
+            .padding(.horizontal, 8).padding(.vertical, 5)
+            .frame(minHeight: 26)
+            .background(RoundedRectangle(cornerRadius: 7).fill(Color(nsColor: .textBackgroundColor)))
+            .overlay(RoundedRectangle(cornerRadius: 7).strokeBorder(Color.secondary.opacity(0.35)))
+    }
+}
+
+extension TextFieldStyle where Self == HouseTextFieldStyle {
+    static var house: HouseTextFieldStyle { HouseTextFieldStyle() }
+}

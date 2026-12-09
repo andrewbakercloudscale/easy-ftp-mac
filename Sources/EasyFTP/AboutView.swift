@@ -99,9 +99,10 @@ struct UpdateBox: View {
             }
             HStack {
                 Button(app.updateBusy ? "Checking…" : "Check for Updates") { app.checkForUpdates(userInitiated: true) }.disabled(app.updateBusy)
-                Toggle("Check daily", isOn: $autoUpdate).toggleStyle(.checkbox)
+                Toggle("Check automatically", isOn: $autoUpdate).toggleStyle(.checkbox)
             }
             .controlSize(.small)
+            Text("Source: \(Updater.source.title)").font(.caption).foregroundStyle(.secondary)
         }
     }
 }

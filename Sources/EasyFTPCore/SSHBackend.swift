@@ -266,7 +266,7 @@ final class SSHBackend: RemoteBackend {
         let hasPerm = a.flags & UInt(LIBSSH2_SFTP_ATTR_PERMISSIONS) != 0
         let kind: EntryKind = !hasPerm ? .file : cssh2_attr_is_dir(a.permissions) != 0 ? .directory
             : cssh2_attr_is_link(a.permissions) != 0 ? .symlink : cssh2_attr_is_reg(a.permissions) != 0 ? .file : .other
-        let size: Int64? = a.flags & UInt(LIBSSH2_SFTP_ATTR_SIZE) != 0 ? Int64(a.filesize) : nil
+        let size: Int64? = a.flags & UInt(LIBSSH2_SFTP_ATTR_SIZE) != 0 ? Int64(exactly: a.filesize) : nil
         let mtime: Date? = a.flags & UInt(LIBSSH2_SFTP_ATTR_ACMODTIME) != 0 ? Date(timeIntervalSince1970: TimeInterval(a.mtime)) : nil
         let perms = hasPerm ? permissionString(UInt32(a.permissions & 0o777), kind: kind) : nil
         return DirectoryEntry(name: name, path: path, kind: kind, size: kind == .directory ? nil : size, modified: mtime, permissions: perms)

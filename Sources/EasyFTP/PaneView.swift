@@ -74,7 +74,7 @@ struct PaneView: View {
         .onChange(of: gridFocused) { _, f in if f { ws.focused = pane.side } }
         .onChange(of: pane.lastLoaded) { _, _ in columnCache[pane.path] = pane.entries }
         .quickLookPreview($quickLookURL, in: quickLookURLs)
-        .sheet(item: $nameSheet) { sheet in nameSheetView(sheet) }
+        .sheet(item: $nameSheet) { sheet in nameSheetView(sheet).buttonStyle(.house) }
         .onReceive(NotificationCenter.default.publisher(for: .focusPath)) { n in
             if (n.object as? UUID) == ws.id && ws.focused == pane.side { pathFocused = true }
         }
@@ -133,14 +133,14 @@ struct PaneView: View {
             .frame(width: 22)
 
             TextField("Path", text: $pathText)
-                .textFieldStyle(.roundedBorder)
+                .textFieldStyle(.house)
                 .font(.system(size: 11 * fontScale, design: .monospaced))
                 .focused($pathFocused)
                 .onSubmit { navigateTyped() }
                 .accessibilityLabel(isRemote ? "Host path" : "Mac path")
             if !compact {
                 TextField("Filter", text: $pane.filter)
-                    .textFieldStyle(.roundedBorder)
+                    .textFieldStyle(.house)
                     .frame(width: 110)
                     .accessibilityLabel("Filter files")
             }
@@ -1012,7 +1012,7 @@ struct NameEntrySheet: View {
         VStack(alignment: .leading, spacing: 12) {
             Text(title).font(.headline)
             Text(location).font(.caption.monospaced()).foregroundStyle(.secondary).lineLimit(2).truncationMode(.middle)
-            TextField("Name", text: $text).textFieldStyle(.roundedBorder).frame(width: 340).onSubmit { done(text) }
+            TextField("Name", text: $text).textFieldStyle(.house).frame(width: 340).onSubmit { done(text) }
             HStack {
                 Spacer()
                 Button("Cancel") { done(nil) }.keyboardShortcut(.cancelAction)

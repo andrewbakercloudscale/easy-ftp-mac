@@ -28,16 +28,16 @@ struct MainWindow: View {
         .frame(minWidth: 860, minHeight: 520)
         .preferredColorScheme(AppearanceMode(rawValue: appearance)?.colorScheme)
         .sheet(item: Binding(get: { app.hostKeyPrompts.first }, set: { _ in })) { p in
-            HostKeySheet(prompt: p) { app.hostKeyPrompts.removeAll { $0.id == p.id } }.interactiveDismissDisabled()
+            HostKeySheet(prompt: p) { app.hostKeyPrompts.removeAll { $0.id == p.id } }.interactiveDismissDisabled().buttonStyle(.house)
         }
         .sheet(item: Binding(get: { app.hostKeyPrompts.isEmpty ? app.secretPrompts.first : nil }, set: { _ in })) { p in
-            SecretSheet(prompt: p) { app.secretPrompts.removeAll { $0.id == p.id } }.interactiveDismissDisabled()
+            SecretSheet(prompt: p) { app.secretPrompts.removeAll { $0.id == p.id } }.interactiveDismissDisabled().buttonStyle(.house)
         }
         .sheet(item: Binding(get: { app.hostKeyPrompts.isEmpty && app.secretPrompts.isEmpty ? app.conflictPrompts.first : nil }, set: { _ in })) { p in
-            ConflictSheet(prompt: p) { app.conflictPrompts.removeAll { $0.id == p.id } }.interactiveDismissDisabled()
+            ConflictSheet(prompt: p) { app.conflictPrompts.removeAll { $0.id == p.id } }.interactiveDismissDisabled().buttonStyle(.house)
         }
         .sheet(item: $app.editingProfile) { p in
-            ProfileEditor(profile: p, isNew: app.editingIsNew)
+            ProfileEditor(profile: p, isNew: app.editingIsNew).buttonStyle(.house)
         }
         .onReceive(NotificationCenter.default.publisher(for: .openLogs)) { _ in openWindow(id: "logs") }
     }

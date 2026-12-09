@@ -296,7 +296,13 @@ enum TransferEngine {
         phase(.transferring)
         do {
             if offset > 0 { try fh.truncate(atOffset: UInt64(offset)) }
+            let limit = remoteSize
             try b.read(job.remotePath, offset: offset, cancel: cancel) { buf in
+                // A server that keeps sending past the size it reported (or a link to
+                // /dev/zero) must not fill the disk.
+                if let limit, got + Int64(buf.count) > limit {
+                    throw FTPError.verificationFailed("\(name) sent more data than its size on the server. The download was stopped.")
+                }
                 try fh.write(contentsOf: buf)
                 got += Int64(buf.count)
                 if Date().timeIntervalSince(lastReport) > 0.1 { lastReport = Date(); progress(got) }

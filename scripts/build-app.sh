@@ -49,6 +49,12 @@ if [[ "${1:-}" == "--zip" ]]; then
     mkdir -p dist
     ditto -c -k --keepParent "$APP" "dist/CloudScale-Easy-FTP-$VERSION.zip"
     echo "== dist/CloudScale-Easy-FTP-$VERSION.zip"
+    # Feed for organisations that host updates themselves (S3, MinIO, any web server):
+    # upload latest.json and the zip to the same folder. GitHub Releases ignore this file.
+    NOTES="${RELEASE_NOTES:-CloudScale Easy FTP $VERSION}"
+    python3 -c 'import json,sys; print(json.dumps({"version":sys.argv[1],"zip":sys.argv[2],"notes":sys.argv[3],"published":sys.argv[4]}, indent=2))' \
+        "$VERSION" "CloudScale-Easy-FTP-$VERSION.zip" "$NOTES" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" > dist/latest.json
+    echo "== dist/latest.json"
     exit 0
 fi
 
@@ -56,7 +62,7 @@ DEST="$HOME/Applications/CloudScale Easy FTP.app"
 mkdir -p "$HOME/Applications"
 if pgrep -x EasyFTP >/dev/null; then
     osascript -e 'tell application id "consulting.cloudscale.easyftp" to quit' 2>/dev/null || true
-    for _ in $(seq 1 20); do pgrep -x EasyFTP >/dev/null || break; sleep 0.25; done
+    for _ in $(seq 1 40); do pgrep -x EasyFTP >/dev/null || break; sleep 0.25; done
     pkill -x EasyFTP 2>/dev/null || true
 fi
 rm -rf "$DEST"

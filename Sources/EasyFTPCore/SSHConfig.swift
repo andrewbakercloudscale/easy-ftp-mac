@@ -75,6 +75,16 @@ public struct SSHConfig: Sendable {
                         identityFiles: ids.map(expand), proxyCommand: proxy, proxyJump: opts["proxyjump"])
     }
 
+    /// True when a value is safe to splice into a ProxyCommand that runs under /bin/sh.
+    /// The same rule OpenSSH 9.6 adopted after CVE-2023-51385: a host or user name holding
+    /// shell metacharacters is refused rather than quoted.
+    public static func isSafeToken(_ s: String) -> Bool {
+        guard !s.isEmpty, s.count <= 255, !s.hasPrefix("-") else { return false }
+        return s.unicodeScalars.allSatisfy { c in
+            (c.value < 128 && (CharacterSet.alphanumerics.contains(c))) || "._:@[]-".unicodeScalars.contains(c)
+        }
+    }
+
     /// Expands a ProxyCommand's tokens the way ssh does: %h host, %p port, %r user, %% percent.
     public static func expandProxy(_ cmd: String, host: String, port: Int, user: String) -> String {
         var out = ""

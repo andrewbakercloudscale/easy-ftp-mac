@@ -16,6 +16,14 @@
 	<key>NSHighResolutionCapable</key><true/>
 	<key>NSSupportsAutomaticTermination</key><false/>
 	<key>NSHumanReadableCopyright</key><string>© 2026 CloudScale Consulting. A rewrite of Easy FTP (2016).</string>
+	<key>LSFileQuarantineEnabled</key><true/>
+	<key>NSDesktopFolderUsageDescription</key><string>Easy FTP shows your Desktop in the Mac pane so you can transfer its files.</string>
+	<key>NSDocumentsFolderUsageDescription</key><string>Easy FTP shows your Documents in the Mac pane so you can transfer its files.</string>
+	<key>NSDownloadsFolderUsageDescription</key><string>Easy FTP saves downloads to, and uploads from, your Downloads folder.</string>
+	<key>NSRemovableVolumesUsageDescription</key><string>Easy FTP shows external drives in the Mac pane so you can transfer their files.</string>
+	<key>NSNetworkVolumesUsageDescription</key><string>Easy FTP shows network shares in the Mac pane so you can transfer their files.</string>
+	<key>NSLocalNetworkUsageDescription</key><string>Easy FTP connects to file servers on your own network, such as a Raspberry Pi or NAS.</string>
+	<key>NSBonjourServices</key><array><string>_ssh._tcp</string><string>_sftp-ssh._tcp</string></array>
 	<key>UTExportedTypeDeclarations</key>
 	<array>
 		<dict>

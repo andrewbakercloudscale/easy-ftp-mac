@@ -19,6 +19,7 @@ struct TabStrip: View {
                 }
                 .padding(.vertical, 5)
             }
+            UpdatePill()
             Button { app.newTab() } label: {
                 Image(systemName: "plus").font(.system(size: 12, weight: .semibold)).frame(width: 26, height: 24)
             }
@@ -136,5 +137,25 @@ struct TabItem: View {
         ws.customTitle = t.isEmpty ? nil : t
         renaming = false
         app.saveTabs()
+    }
+}
+
+/// Always visible on the main window when a newer version is out: one click opens About,
+/// where it installs.
+struct UpdatePill: View {
+    @Environment(AppModel.self) private var app
+    @Environment(\.openWindow) private var openWindow
+
+    var body: some View {
+        if case .available(let r) = app.updateStatus {
+            Button { openWindow(id: "about") } label: {
+                Label("Update to \(r.version)", systemImage: "arrow.down.circle.fill")
+                    .font(.system(size: 11, weight: .semibold))
+            }
+            .buttonStyle(.housePrimary)
+            .controlSize(.small)
+            .help("Easy FTP \(r.version) is available. Click to see what's new and install.")
+            .padding(.leading, 6)
+        }
     }
 }
