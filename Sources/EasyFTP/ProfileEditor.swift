@@ -132,7 +132,7 @@ struct ProfileEditor: View {
                 if let error { Label(error, systemImage: "exclamationmark.triangle.fill").foregroundStyle(.orange).font(.callout).lineLimit(2) }
                 Spacer()
                 Button("Cancel") { app.editingProfile = nil }.keyboardShortcut(.cancelAction)
-                Button(isNew ? "Save & Connect" : "Save") { save() }.keyboardShortcut(.defaultAction)
+                Button(isNew ? "Save & Connect" : "Save") { save() }.keyboardShortcut(.defaultAction).buttonStyle(.housePrimary)
             }
             .padding(14)
         }

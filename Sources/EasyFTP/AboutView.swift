@@ -87,7 +87,7 @@ struct UpdateBox: View {
                     if r.zip == nil { NSWorkspace.shared.open(r.page ?? Updater.releasesPage) } else { app.installUpdate(r) }
                 }
                 .disabled(app.updateBusy)
-                .keyboardShortcut(.defaultAction)
+                .keyboardShortcut(.defaultAction).buttonStyle(.housePrimary)
             case .upToDate:
                 Label("Up to date", systemImage: "checkmark.seal.fill").foregroundStyle(.green)
             case .noReleases:

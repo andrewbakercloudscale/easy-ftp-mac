@@ -1016,7 +1016,7 @@ struct NameEntrySheet: View {
             HStack {
                 Spacer()
                 Button("Cancel") { done(nil) }.keyboardShortcut(.cancelAction)
-                Button(actionTitle) { done(text) }.keyboardShortcut(.defaultAction).disabled(text.trimmingCharacters(in: .whitespaces).isEmpty)
+                Button(actionTitle) { done(text) }.keyboardShortcut(.defaultAction).buttonStyle(.housePrimary).disabled(text.trimmingCharacters(in: .whitespaces).isEmpty)
             }
         }
         .padding(20)

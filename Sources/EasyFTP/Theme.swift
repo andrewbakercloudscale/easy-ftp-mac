@@ -124,3 +124,68 @@ let dateFormatter: DateFormatter = {
     f.doesRelativeDateFormatting = true
     return f
 }()
+
+/// Easy FTP's button look. A button is never the colour of what it sits on: an ordinary button
+/// is an accent-tinted chip with an accent outline; the primary action is solid accent with
+/// white text. Hover and press darken it, disabled fades it.
+struct HouseButtonStyle: ButtonStyle {
+    var prominent = false
+    @Environment(\.isEnabled) private var enabled
+    @Environment(\.controlSize) private var size
+    @Environment(\.colorScheme) private var scheme
+
+    func makeBody(configuration: Configuration) -> some View {
+        HouseButtonBody(configuration: configuration, prominent: prominent, enabled: enabled, size: size, dark: scheme == .dark)
+    }
+
+    private struct HouseButtonBody: View {
+        let configuration: ButtonStyleConfiguration
+        let prominent: Bool
+        let enabled: Bool
+        let size: ControlSize
+        let dark: Bool
+        @State private var hover = false
+
+        var body: some View {
+            let pressed = configuration.isPressed
+            let accent = Color.accentColor
+            configuration.label
+                .font(font)
+                .lineLimit(1)
+                .foregroundStyle(prominent ? Color.white : accent)
+                .padding(.horizontal, hPad)
+                .padding(.vertical, vPad)
+                .background(
+                    RoundedRectangle(cornerRadius: radius, style: .continuous)
+                        .fill(prominent ? accent.opacity(pressed ? 0.75 : hover ? 0.9 : 1)
+                                        : accent.opacity(pressed ? 0.28 : hover ? 0.2 : (dark ? 0.2 : 0.12)))
+                )
+                .overlay(
+                    RoundedRectangle(cornerRadius: radius, style: .continuous)
+                        .strokeBorder(prominent ? Color.black.opacity(0.12) : accent.opacity(0.45), lineWidth: 1)
+                )
+                .shadow(color: .black.opacity(prominent ? 0.18 : 0.06), radius: prominent ? 1.5 : 0.5, y: 0.5)
+                .opacity(enabled ? 1 : 0.4)
+                .contentShape(RoundedRectangle(cornerRadius: radius))
+                .onHover { hover = $0 && enabled }
+                .animation(.easeOut(duration: 0.12), value: hover)
+        }
+
+        private var font: Font {
+            switch size {
+            case .mini: return .system(size: 10, weight: .medium)
+            case .small: return .system(size: 11, weight: .medium)
+            case .large, .extraLarge: return .system(size: 14, weight: .semibold)
+            default: return .system(size: 12.5, weight: prominent ? .semibold : .medium)
+            }
+        }
+        private var hPad: CGFloat { size == .small || size == .mini ? 8 : size == .large ? 16 : 12 }
+        private var vPad: CGFloat { size == .small || size == .mini ? 3 : size == .large ? 8 : 5 }
+        private var radius: CGFloat { size == .large ? 8 : 6 }
+    }
+}
+
+extension ButtonStyle where Self == HouseButtonStyle {
+    static var house: HouseButtonStyle { HouseButtonStyle() }
+    static var housePrimary: HouseButtonStyle { HouseButtonStyle(prominent: true) }
+}

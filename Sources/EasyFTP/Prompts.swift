@@ -66,7 +66,7 @@ struct HostKeySheet: View {
                     Log.shared.notice("trust", "Host key accepted", ["endpoint": .sensitive(prompt.key.endpoint), "fingerprint": .plain(prompt.key.fingerprint)])
                     prompt.reply(true); done()
                 }
-                    .keyboardShortcut(changed == nil ? .defaultAction : nil)
+                    .keyboardShortcut(changed == nil ? .defaultAction : nil).buttonStyle(.housePrimary)
                     .disabled(changed != nil && confirmText != "REPLACE")
             }
         }
@@ -109,7 +109,7 @@ struct SecretSheet: View {
             HStack {
                 Spacer()
                 Button("Cancel") { prompt.reply(nil); done() }.keyboardShortcut(.cancelAction)
-                Button("Connect", action: submit).keyboardShortcut(.defaultAction).disabled(secret.isEmpty)
+                Button("Connect", action: submit).keyboardShortcut(.defaultAction).buttonStyle(.housePrimary).disabled(secret.isEmpty)
             }
         }
         .padding(20)
@@ -166,7 +166,7 @@ struct ConflictSheet: View {
                 Spacer()
                 Button("Skip") { prompt.reply(.skip, applyAll); done() }.keyboardShortcut(.cancelAction)
                 Button("Keep Both") { prompt.reply(.rename, applyAll); done() }
-                Button("Replace") { prompt.reply(.replace, applyAll); done() }.keyboardShortcut(.defaultAction)
+                Button("Replace") { prompt.reply(.replace, applyAll); done() }.keyboardShortcut(.defaultAction).buttonStyle(.housePrimary)
             }
         }
         .padding(22)

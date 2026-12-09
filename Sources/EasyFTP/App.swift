@@ -25,6 +25,7 @@ struct EasyFTPApp: App {
     var body: some Scene {
         Window("CloudScale Easy FTP", id: "main") {
             MainWindow()
+                .buttonStyle(.house)
                 .environment(app)
                 .onAppear {
                     app.autoCheckUpdatesIfDue()
@@ -38,17 +39,17 @@ struct EasyFTPApp: App {
         .commands { AppCommands(app: app) }
 
         Window("Easy FTP Log", id: "logs") {
-            LogView()
+            LogView().buttonStyle(.house)
         }
         .defaultSize(width: 980, height: 560)
 
         Window("About CloudScale Easy FTP", id: "about") {
-            AboutView().environment(app)
+            AboutView().buttonStyle(.house).environment(app)
         }
         .windowResizability(.contentSize)
 
         Settings {
-            SettingsView().environment(app)
+            SettingsView().buttonStyle(.house).environment(app)
         }
     }
 }

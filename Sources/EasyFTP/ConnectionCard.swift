@@ -74,7 +74,7 @@ struct ConnectionCard: View {
                 Text(e.detail).font(.callout).textSelection(.enabled)
                 if let s = e.suggestion { Text(s).font(.caption).foregroundStyle(.secondary) }
                 HStack {
-                    if ws.profile != nil, !isBlockingSecurity(e) { Button("Try Again") { ws.reconnect(app: app) }.keyboardShortcut(.defaultAction) }
+                    if ws.profile != nil, !isBlockingSecurity(e) { Button("Try Again") { ws.reconnect(app: app) }.keyboardShortcut(.defaultAction).buttonStyle(.housePrimary) }
                     if let p = ws.profile { Button("Edit Host…") { app.editingIsNew = false; app.editingProfile = p } }
                     Button("Show Log") { NotificationCenter.default.post(name: .openLogs, object: nil) }
                 }
@@ -91,7 +91,7 @@ struct ConnectionCard: View {
                     .font(.callout).foregroundStyle(.secondary)
                 if let p = ws.profile {
                     Button { ws.connect(app.profiles.profile(p.id) ?? p, app: app) } label: { Label("Connect to \(p.displayName)", systemImage: "bolt.horizontal.fill") }
-                        .controlSize(.large).padding(.top, 6).keyboardShortcut(.defaultAction)
+                        .controlSize(.large).padding(.top, 6).keyboardShortcut(.defaultAction).buttonStyle(.housePrimary)
                 }
             }
         case .connected:
