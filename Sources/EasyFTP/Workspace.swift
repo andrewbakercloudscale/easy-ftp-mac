@@ -23,12 +23,17 @@ final class Workspace: Identifiable {
     var remote: PaneModel
     var state: ConnectionState = .disconnected
     var focused: Side = .local
-    var linkedNavigation = false
+    /// Folder Sync, for this tab only: below the two base folders, whatever folder one side
+    /// opens, the other side opens the same relative folder. (Easy FTP 1's directory sync.)
+    var folderSync = false
+    /// The pair of folders Folder Sync measures from: where both sides were when it was turned on.
+    private(set) var syncBaseLocal: String?
+    private(set) var syncBaseRemote: String?
+    /// Set by a restored tab: its own Folder Sync choice wins over the host's default.
+    @ObservationIgnored var folderSyncChosen: Bool?
     var splitFraction: CGFloat = 0.5
     @ObservationIgnored var connection: RemoteConnection?
-    @ObservationIgnored private var linkBaseLocal: String?
-    @ObservationIgnored private var linkBaseRemote: String?
-    @ObservationIgnored private var suppressLink = false
+    @ObservationIgnored private var syncTask: Task<Void, Never>?
 
     init(id: UUID = UUID(), localPath: String = NSHomeDirectory(), remotePath: String = "/", profile: HostProfile? = nil) {
         self.id = id
@@ -56,7 +61,7 @@ final class Workspace: Identifiable {
     func connect(_ p: HostProfile, app: AppModel) {
         disconnect()
         profile = p
-        linkedNavigation = p.linkedNavigation
+        folderSync = folderSyncChosen ?? p.linkedNavigation
         if let ls = p.localStart, !ls.isEmpty, FileManager.default.fileExists(atPath: ls) { local.go(ls) }
         state = .connecting("Connecting to \(p.displayName)…")
         let target: ConnectionTarget
@@ -75,8 +80,11 @@ final class Workspace: Identifiable {
                 self.remote.back = []
                 self.remote.forward = []
                 if conn.capabilities.contains(.list) { self.remote.go(start, recordHistory: false) } else { self.remote.path = start }
-                self.linkBaseLocal = self.local.path
-                self.linkBaseRemote = start
+                // A restored tab keeps its base pair when the host still starts inside it.
+                if !(self.folderSyncChosen == true && self.syncBaseRemote.map { Self.relative(start, base: $0, remote: true) != nil } == true) {
+                    self.syncBaseLocal = self.local.path
+                    self.syncBaseRemote = start
+                }
                 app.noteRecent(p)
             } catch {
                 guard self.connection === conn else { return }
@@ -114,29 +122,72 @@ final class Workspace: Identifiable {
         state = .disconnected
     }
 
-    /// Easy FTP 1's directory synchronisation: moving into a sub-folder on one side moves the
-    /// other side to the same relative folder, when it exists.
+    /// Folder Sync: the other side follows to the same folder relative to the base pair. When
+    /// that folder does not exist there, the other side stays put and says so for a few seconds.
     func linkedMove(from side: Side) {
-        guard linkedNavigation, state.isConnected, !suppressLink, let bl = linkBaseLocal, let br = linkBaseRemote else { return }
-        suppressLink = true
-        defer { suppressLink = false }
+        guard folderSync, state.isConnected, let bl = syncBaseLocal, let br = syncBaseRemote else { return }
         if side == .remote {
-            guard remote.path.hasPrefix(br) else { return }
-            let rel = String(remote.path.dropFirst(br.count)).trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+            // Outside the base folder there is nothing to follow.
+            guard let rel = Self.relative(remote.path, base: br, remote: true) else { return }
             let target = rel.isEmpty ? bl : (bl as NSString).appendingPathComponent(rel)
+            guard target != local.path else { return }
             var d: ObjCBool = false
-            if FileManager.default.fileExists(atPath: target, isDirectory: &d), d.boolValue, target != local.path { local.go(target) }
+            if FileManager.default.fileExists(atPath: target, isDirectory: &d), d.boolValue {
+                local.go(target)
+            } else {
+                local.flash("Couldn’t sync folders: \(target) doesn’t exist on this Mac.")
+                Log.shared.info("sync", "Folder Sync target missing", ["side": .plain("local"), "path": .sensitive(target)])
+            }
         } else {
-            guard local.path.hasPrefix(bl) else { return }
-            let rel = String(local.path.dropFirst(bl.count)).trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+            guard let rel = Self.relative(local.path, base: bl, remote: false) else { return }
             let target = rel.isEmpty ? br : RemotePath.join(br, rel)
-            if target != remote.path { remote.go(target) }
+            guard target != remote.path, let conn = connection else { return }
+            let source = local.path
+            syncTask?.cancel()
+            syncTask = Task { [weak self] in
+                // Ask the host first, so a missing folder never replaces the listing with an error.
+                let kind: EntryKind?
+                do { kind = try await conn.run { b, _ in try b.stat(target) }.kind }
+                catch let e as FTPError { if case .notFound = e { kind = nil } else { kind = .directory } }  // let go() report other errors
+                catch { kind = .directory }
+                guard let self, !Task.isCancelled, self.local.path == source, self.folderSync else { return }
+                if kind == .directory || kind == .symlink {
+                    if target != self.remote.path { self.remote.go(target) }
+                } else {
+                    self.remote.flash("Couldn’t sync folders: \(target) doesn’t exist on \(self.profile?.displayName ?? "the host").")
+                    Log.shared.info("sync", "Folder Sync target missing", ["side": .plain("remote"), "path": .sensitive(target)])
+                }
+            }
         }
     }
 
-    func resetLinkBase() {
-        linkBaseLocal = local.path
-        linkBaseRemote = remote.path
+    /// The path of `path` below `base`, "" for the base itself, nil when outside it. Whole path
+    /// components only: /site2 is not inside /site.
+    static func relative(_ path: String, base: String, remote: Bool) -> String? {
+        remote ? FolderSync.relative(RemotePath.normalize(path), base: RemotePath.normalize(base))
+               : FolderSync.relative((path as NSString).standardizingPath, base: (base as NSString).standardizingPath)
+    }
+
+    /// Turns Folder Sync on or off for this tab. Turning it on takes the two folders open now
+    /// as the base pair.
+    func setFolderSync(_ on: Bool) {
+        folderSync = on
+        folderSyncChosen = on
+        if on {
+            syncBaseLocal = local.path
+            syncBaseRemote = remote.path
+            remote.flash("Folder Sync on. Mac \((local.path as NSString).abbreviatingWithTildeInPath) ↔ host \(remote.path)", seconds: 3.5, warning: false)
+        } else {
+            syncTask?.cancel()
+        }
+    }
+
+    /// For a restored tab.
+    func restoreFolderSync(on: Bool, local l: String?, remote r: String?) {
+        folderSync = on
+        folderSyncChosen = on
+        syncBaseLocal = l
+        syncBaseRemote = r
     }
 
     // MARK: saved state
@@ -148,9 +199,13 @@ final class Workspace: Identifiable {
         var localPath: String
         var remotePath: String
         var split: Double?
+        var folderSync: Bool?
+        var syncBaseLocal: String?
+        var syncBaseRemote: String?
     }
 
     var saved: Saved {
-        Saved(id: id, customTitle: customTitle, profileID: profile?.id, localPath: local.path, remotePath: remote.path, split: Double(splitFraction))
+        Saved(id: id, customTitle: customTitle, profileID: profile?.id, localPath: local.path, remotePath: remote.path, split: Double(splitFraction),
+              folderSync: folderSyncChosen, syncBaseLocal: syncBaseLocal, syncBaseRemote: syncBaseRemote)
     }
 }

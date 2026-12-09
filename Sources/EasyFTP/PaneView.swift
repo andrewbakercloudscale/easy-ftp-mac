@@ -141,13 +141,7 @@ struct PaneView: View {
             Spacer(minLength: 4)
             if isRemote && ws.state.isConnected {
                 if !compact {
-                    Toggle(isOn: Binding(get: { ws.linkedNavigation }, set: { ws.linkedNavigation = $0; if $0 { ws.resetLinkBase() } })) {
-                        Image(systemName: "link")
-                    }
-                    .toggleStyle(.button).buttonStyle(.navIcon)
-                    .foregroundStyle(ws.linkedNavigation ? tint : Color.primary)
-                    .help("Linked navigation: opening a sub-folder on one side opens the same relative folder on the other (from Easy FTP 1).")
-                    .accessibilityLabel("Linked navigation")
+                    FolderSyncToggle(ws: ws, tint: tint)
                 }
                 Button { ws.disconnect() } label: { Image(systemName: "eject") }
                     .buttonStyle(.navIcon).help("Disconnect").accessibilityLabel("Disconnect")
@@ -806,7 +800,32 @@ struct PaneView: View {
 
     // MARK: status line
 
+    @ViewBuilder
     private var statusLine: some View {
+        if let n = pane.notice {
+            // Messages live in the pane's status bar, never over the files.
+            HStack(alignment: .top, spacing: 6) {
+                Image(systemName: pane.noticeIsWarning ? "exclamationmark.triangle.fill" : "arrow.triangle.2.circlepath")
+                    .foregroundStyle(pane.noticeIsWarning ? Color.orange : Color.teal)
+                Text(n)
+                    .foregroundStyle(Color.primary)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                Button { pane.notice = nil } label: { Image(systemName: "xmark").font(.system(size: 9, weight: .bold)) }
+                    .buttonStyle(.plain).foregroundStyle(Color.primary).help("Dismiss")
+            }
+            .font(.system(size: 11, weight: .medium))
+            .padding(.horizontal, 10).padding(.vertical, 5)
+            .frame(minHeight: 22)
+            .background((pane.noticeIsWarning ? Color.orange : Color.teal).opacity(0.16))
+            .transition(.opacity)
+            .accessibilityElement(children: .combine)
+        } else {
+            summaryLine
+        }
+    }
+
+    private var summaryLine: some View {
         HStack(spacing: 6) {
             if pane.loading { ProgressView().controlSize(.mini) }
             Text(pane.summary).lineLimit(1)
@@ -1288,4 +1307,36 @@ extension Notification.Name {
     static let deleteSelection = Notification.Name("easyftp.deleteSelection")
     /// A pane action that needs the pane's own sheets (newFolder, rename); object is the workspace id.
     static let paneCommand = Notification.Name("easyftp.paneCommand")
+}
+
+/// The Folder Sync switch in the host pane header: a labelled chip, filled when on.
+struct FolderSyncToggle: View {
+    let ws: Workspace
+    let tint: Color
+
+    var body: some View {
+        Button { ws.setFolderSync(!ws.folderSync) } label: {
+            HStack(spacing: 4) {
+                Image(systemName: "arrow.triangle.2.circlepath")
+                Text("Folder Sync")
+            }
+            .font(.system(size: 11.5, weight: .semibold))
+            .foregroundStyle(ws.folderSync ? Color.white : Color.primary)
+            .padding(.horizontal, 8)
+            .frame(height: 22)
+            .background(RoundedRectangle(cornerRadius: 6).fill(ws.folderSync ? tint : Color.primary.opacity(0.08)))
+            .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(ws.folderSync ? Color.clear : Color.primary.opacity(0.25), lineWidth: 1))
+        }
+        .buttonStyle(.plain)
+        .help(help)
+        .accessibilityLabel("Folder Sync")
+        .accessibilityValue(ws.folderSync ? "On" : "Off")
+    }
+
+    private var help: String {
+        guard ws.folderSync, let l = ws.syncBaseLocal, let r = ws.syncBaseRemote else {
+            return "Folder Sync (this tab): open a folder on one side and the other side opens the same folder, below the two folders open now."
+        }
+        return "Folder Sync is on for this tab.\nBase on this Mac: \(l)\nBase on the host: \(r)\nClick to turn it off."
+    }
 }

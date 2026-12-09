@@ -34,7 +34,7 @@ It is a Swift rewrite of Easy FTP (2016, Visual Basic 6), built for modern, encr
   - Finder-style views: Icons, List, Columns and Gallery.
   - Quick Look.
   - Tabs with a colour and tag.
-  - Linked navigation between the two panes.
+  - **Folder Sync** (per tab, ⌥⌘S): below the two folders open when it is turned on, opening a folder on either side opens the same folder on the other. If it does not exist there, that pane's status bar says so for a few seconds.
   - `~/.ssh/config` aliases, including ProxyCommand (for example Cloudflare Access).
   - Right-click menus have icons.
 - **Favourite folders, per host:**
@@ -118,6 +118,7 @@ All of these can be changed in **Settings → Shortcuts**: click a shortcut and 
 | Delete selection | ⌃⌫ |
 | New folder / Rename / Copy path | ⇧⌘N / ⌥⌘R / ⌥⌘C |
 | Show hidden files | ⇧⌘. |
+| Folder Sync on or off | ⌥⌘S |
 | Icons / List / Columns / Gallery | ⌃⌘1–⌃⌘4 |
 | Show queue / Retry failed / Cancel all | ⌘J / ⌥⌘Y / ⌥⌘. |
 | Log / Permissions / Shortcut settings | ⌥⌘L / ⌥⌘P / ⌥⌘K |
@@ -147,7 +148,7 @@ SKIP_TESTS=1 bash scripts/build-app.sh --zip   # also writes dist/<zip> and dist
 
 ```bash
 bash TestServers/setup.sh            # generates a throwaway CA, certificates and SSH keys; starts Docker servers
-swift test                           # 64 tests: unit, security regressions, and live protocol round trips
+swift test                           # 69 tests: unit, security regressions, and live protocol round trips
 ```
 
 Testing uses these local Docker containers only; nothing is tested against real servers. They bind to 127.0.0.1 only:
@@ -175,6 +176,7 @@ Without the servers running, the integration tests are skipped, not failed.
 | `KeyBindingTests` | shortcut parsing, display, and shortcuts.json problems |
 | `LoginApprovalTests` | a refused Touch ID stops the connection before anything is sent |
 | `TemporaryNameTests` | uploads are written only under a hidden `.part` name and renamed; with the option off, straight to the real name; on by default |
+| `FolderSyncTests` | which folders Folder Sync follows: below the base only, never `..` escapes |
 
 ## Self-hosted updates
 

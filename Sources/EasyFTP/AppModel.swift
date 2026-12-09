@@ -364,6 +364,7 @@ final class AppModel {
         guard let s = closedTabs.popLast() else { return }
         let ws = Workspace(id: UUID(), localPath: s.localPath, remotePath: s.remotePath, profile: s.profileID.flatMap { profiles.profile($0) })
         ws.customTitle = s.customTitle
+        if let fs = s.folderSync { ws.restoreFolderSync(on: fs, local: s.syncBaseLocal, remote: s.syncBaseRemote) }
         workspaces.append(ws)
         selectedID = ws.id
         saveTabs()
@@ -411,6 +412,7 @@ final class AppModel {
             let ws = Workspace(id: s.id, localPath: local, remotePath: s.remotePath, profile: s.profileID.flatMap { profiles.profile($0) })
             ws.customTitle = s.customTitle
             if let f = s.split { ws.splitFraction = CGFloat(min(0.8, max(0.2, f))) }
+            if let fs = s.folderSync { ws.restoreFolderSync(on: fs, local: s.syncBaseLocal, remote: s.syncBaseRemote) }
             workspaces.append(ws)
         }
         selectedID = workspaces.first?.id

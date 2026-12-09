@@ -9,7 +9,7 @@ enum ShortcutAction: String, CaseIterable, Identifiable {
     case newTab, newHost, editHost, connect, disconnect, closeTab, reopenTab, duplicateTab, renameTab
     case nextTab, previousTab, tab1, tab2, tab3, tab4, tab5, tab6, tab7, tab8, tab9
     // Navigation
-    case goToPath, refresh, back, forward, enclosingFolder, goHome, focusMac, focusHost, otherPane
+    case goToPath, refresh, back, forward, enclosingFolder, goHome, focusMac, focusHost, otherPane, folderSync
     case toggleFavorite, favorite1, favorite2, favorite3, favorite4, favorite5, favorite6, favorite7, favorite8, favorite9
     // Files
     case upload, download, deleteSelection, newFolder, rename, copyPath, toggleHidden
@@ -28,7 +28,7 @@ enum ShortcutAction: String, CaseIterable, Identifiable {
         switch self {
         case .newTab, .newHost, .editHost, .connect, .disconnect, .closeTab, .reopenTab, .duplicateTab, .renameTab,
              .nextTab, .previousTab, .tab1, .tab2, .tab3, .tab4, .tab5, .tab6, .tab7, .tab8, .tab9: return .tabs
-        case .goToPath, .refresh, .back, .forward, .enclosingFolder, .goHome, .focusMac, .focusHost, .otherPane: return .navigation
+        case .goToPath, .refresh, .back, .forward, .enclosingFolder, .goHome, .focusMac, .focusHost, .otherPane, .folderSync: return .navigation
         case .toggleFavorite, .favorite1, .favorite2, .favorite3, .favorite4, .favorite5, .favorite6, .favorite7, .favorite8, .favorite9: return .favourites
         case .upload, .download, .deleteSelection, .newFolder, .rename, .copyPath, .toggleHidden: return .files
         case .viewIcons, .viewList, .viewColumns, .viewGallery: return .views
@@ -59,6 +59,7 @@ enum ShortcutAction: String, CaseIterable, Identifiable {
         case .focusMac: "Focus Mac Pane"
         case .focusHost: "Focus Host Pane"
         case .otherPane: "Switch to Other Pane"
+        case .folderSync: "Folder Sync (This Tab)"
         case .toggleFavorite: "Add / Remove Favourite"
         case .upload: "Upload Selection to Host"
         case .download: "Download Selection to Mac"
@@ -121,6 +122,7 @@ enum ShortcutAction: String, CaseIterable, Identifiable {
         case .focusMac: return k("1", [.cmd, .opt])
         case .focusHost: return k("2", [.cmd, .opt])
         case .otherPane: return k("\\")
+        case .folderSync: return k("s", [.cmd, .opt])
         case .toggleFavorite: return k("d")
         case .upload: return k("right", [.cmd, .opt])
         case .download: return k("left", [.cmd, .opt])

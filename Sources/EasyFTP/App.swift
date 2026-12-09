@@ -129,6 +129,11 @@ struct AppCommands: Commands {
             Button("Focus Host Pane") { app.selected?.focused = .remote }.shortcut(.focusHost)
             Button("Switch to Other Pane") { if let ws = app.selected { ws.focused = ws.focused == .local ? .remote : .local } }.shortcut(.otherPane)
             Divider()
+            Toggle("Folder Sync (This Tab)", isOn: Binding(get: { app.selected?.folderSync ?? false },
+                                                         set: { on in if let ws = app.selected, ws.state.isConnected { ws.setFolderSync(on) } }))
+                .disabled(!(app.selected?.state.isConnected ?? false))
+                .shortcut(.folderSync)
+            Divider()
             Button("Add / Remove Favourite") {
                 if let ws = app.selected { app.toggleFavorite(in: ws, side: ws.focused) }
             }

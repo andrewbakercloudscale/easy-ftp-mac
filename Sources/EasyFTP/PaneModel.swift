@@ -55,6 +55,10 @@ final class PaneModel {
     var error: FTPError?
     var editingPath = false
     var lastLoaded: Date?
+    /// A short message over the listing, such as a Folder Sync that could not follow.
+    var notice: String?
+    var noticeIsWarning = true
+    @ObservationIgnored private var noticeTask: Task<Void, Never>?
     private(set) var displayed: [DirectoryEntry] = []
     @ObservationIgnored private var loadTask: Task<Void, Never>?
     @ObservationIgnored var lister: ((String) async throws -> [DirectoryEntry])?
@@ -159,6 +163,17 @@ final class PaneModel {
         selection = []
         filter = ""
         reload()
+    }
+
+    func flash(_ message: String, seconds: Double = 5, warning: Bool = true) {
+        notice = message
+        noticeIsWarning = warning
+        noticeTask?.cancel()
+        noticeTask = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(seconds))
+            guard !Task.isCancelled else { return }
+            self?.notice = nil
+        }
     }
 
     func goBack() {

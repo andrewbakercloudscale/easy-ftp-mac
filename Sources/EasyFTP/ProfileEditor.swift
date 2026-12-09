@@ -147,8 +147,8 @@ struct ProfileEditor: View {
                         EditorRow("Host folder") {
                             TextField("", text: Binding(get: { profile.remoteStart ?? "" }, set: { profile.remoteStart = $0.isEmpty ? nil : $0 }), prompt: Text("home folder")).textFieldStyle(.house)
                         }
-                        EditorRow("Navigation", hint: "Easy FTP 1's directory synchronisation: moving into a sub-folder on one side follows on the other.") {
-                            Toggle("Linked navigation", isOn: $profile.linkedNavigation).toggleStyle(.checkbox)
+                        EditorRow("Folder Sync", hint: "New tabs on this host start with Folder Sync on: open a folder on one side and the other side opens the same folder, below the start folders. Each tab can turn it on or off.") {
+                            Toggle("Folder Sync on by default", isOn: $profile.linkedNavigation).toggleStyle(.checkbox)
                         }
                         EditorRow("Notes") {
                             TextField("", text: $profile.notes, prompt: Text("optional"), axis: .vertical).lineLimit(2...4).textFieldStyle(.house)
