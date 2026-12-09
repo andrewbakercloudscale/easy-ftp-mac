@@ -191,6 +191,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     nonisolated(unsafe) static var model: AppModel?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        AppearanceSync.apply()
         let ws = NSWorkspace.shared.notificationCenter
         ws.addObserver(forName: NSWorkspace.willSleepNotification, object: nil, queue: .main) { _ in
             Task { await TransferQueue.shared.interruptAll(reason: "the Mac went to sleep") }

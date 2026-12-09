@@ -18,6 +18,7 @@ struct PaneView: View {
     @AppStorage(Pref.confirmDelete) private var confirmDelete = true
     @AppStorage(Pref.monoSizes) private var monoSizes = true
     @AppStorage(Pref.accent) private var accent = AccentChoice.workspace.rawValue
+    @Environment(\.dazzled) private var dazzled
     @State private var pathText = ""
     @FocusState private var pathFocused: Bool
     @FocusState private var tableFocused: Bool
@@ -416,6 +417,8 @@ struct PaneView: View {
             }
         }
         .font(.system(size: 12 * fontScale))
+        .scrollContentBackground(dazzled ? .hidden : .automatic)
+        .background(dazzled ? Dazzle.glass : .clear)
         .focused($tableFocused)
         .onChange(of: sortOrder) { _, new in applySort(new) }
         .contextMenu(forSelectionType: String.self) { ids in
@@ -855,7 +858,7 @@ extension PaneView {
             }
             .padding(12)
         }
-        .background(Color(nsColor: .textBackgroundColor))
+        .paneSurface(dazzled, normal: Color(nsColor: .textBackgroundColor))
         .contentShape(Rectangle())
         .onTapGesture { pane.selection = [] }
         .contextMenu { contextMenu([]) }
@@ -884,7 +887,7 @@ extension PaneView {
                     Color.clear.frame(width: 1).id("end")
                 }
             }
-            .background(Color(nsColor: .textBackgroundColor))
+            .paneSurface(dazzled, normal: Color(nsColor: .textBackgroundColor))
             .onAppear { proxy.scrollTo("end", anchor: .trailing) }
             .onChange(of: pane.path) { _, _ in withAnimation { proxy.scrollTo("end", anchor: .trailing) } }
             .onChange(of: pane.selection) { _, _ in withAnimation { proxy.scrollTo("end", anchor: .trailing) } }
@@ -932,7 +935,7 @@ extension PaneView {
                 .onChange(of: pane.selection) { _, sel in if let id = sel.first { withAnimation { proxy.scrollTo(id, anchor: .center) } } }
             }
         }
-        .background(Color(nsColor: .textBackgroundColor))
+        .paneSurface(dazzled, normal: Color(nsColor: .textBackgroundColor))
         .modifier(GridKeys(pane: pane, focused: $gridFocused, step: 1, rowStep: 1,
                            open: { open(pane.selection) }, quickLook: quickLook, delete: { delete(pane.selectedEntries) }))
     }

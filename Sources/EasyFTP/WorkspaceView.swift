@@ -6,6 +6,9 @@ struct MainWindow: View {
     @AppStorage(Pref.appearance) private var appearance = AppearanceMode.system.rawValue
     @AppStorage(Pref.tintStrength) private var tintStrength = 0.5
     @Environment(\.openWindow) private var openWindow
+    private var dazzled: Bool { appearance == AppearanceMode.dazzle.rawValue }
+    @AppStorage(Pref.showSplash) private var showSplashPref = true
+    @State private var splash = !SplashState.shown
 
     var body: some View {
         @Bindable var app = app
@@ -17,16 +20,32 @@ struct MainWindow: View {
         }
         .background(alignment: .top) {
             // A subtle window tint in the host's colour; local stays neutral.
-            if let ws = app.selected, ws.color != .none {
+            if dazzled {
+                AuroraBackground()
+            } else if let ws = app.selected, ws.color != .none {
                 LinearGradient(colors: [ws.color.color.opacity(0.16 * tintStrength), .clear], startPoint: .top, endPoint: .center)
                     .ignoresSafeArea()
                     .allowsHitTesting(false)
             }
         }
+        .overlay { if dazzled { SparkleBurst(trigger: app.celebrations) } }
         .overlay(alignment: .top) { BannerView().padding(.top, 44) }
+        .overlay {
+            if splash && showSplashPref {
+                SplashView { splash = false }
+                    .ignoresSafeArea()
+                    .transition(.opacity)
+                    .zIndex(10)
+            }
+        }
+        .onAppear { SplashState.shown = true }
         .ignoresSafeArea(.container, edges: .top)
         .frame(minWidth: 860, minHeight: 520)
         .preferredColorScheme(AppearanceMode(rawValue: appearance)?.colorScheme)
+        .environment(\.dazzled, dazzled)
+        .tint(dazzled ? Dazzle.accent : nil)
+        .onAppear { AppearanceSync.apply() }
+        .onChange(of: appearance) { _, _ in AppearanceSync.apply() }
         .sheet(item: Binding(get: { app.hostKeyPrompts.first }, set: { _ in })) { p in
             HostKeySheet(prompt: p) { app.hostKeyPrompts.removeAll { $0.id == p.id } }.interactiveDismissDisabled().buttonStyle(.house)
         }

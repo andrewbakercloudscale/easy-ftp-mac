@@ -224,6 +224,8 @@ struct AppearanceSettings: View {
     @AppStorage(Pref.appearance) private var appearance = AppearanceMode.system.rawValue
     @AppStorage(Pref.accent) private var accent = AccentChoice.workspace.rawValue
     @AppStorage(Pref.tintStrength) private var tint = 0.5
+    @AppStorage(Pref.dazzleAlwaysAnimate) private var dazzleAlwaysAnimate = false
+    @AppStorage(Pref.showSplash) private var showSplash = true
     @AppStorage(Pref.density) private var density = RowDensity.regular.rawValue
     @AppStorage(Pref.fontScale) private var fontScale = 1.0
     @AppStorage(Pref.showPermissions) private var showPermissions = true
@@ -237,6 +239,14 @@ struct AppearanceSettings: View {
                     ForEach(AppearanceMode.allCases) { Text($0.name).tag($0.rawValue) }
                 }
                 .pickerStyle(.segmented)
+                .onChange(of: appearance) { _, _ in AppearanceSync.apply() }
+                if appearance == AppearanceMode.dazzle.rawValue {
+                    Text("Be Dazzled: dark mode with a drifting aurora behind the window, neon buttons, rainbow progress bars and a burst of sparkles when a batch of transfers finishes. Text stays on dark glass so it is always readable. With macOS Reduce Motion on, the colours stay and the movement stops unless “Animate even when macOS Reduce Motion is on” is switched on.")
+                        .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                }
+                Toggle("Show the animated splash when Easy FTP opens", isOn: $showSplash)
+                Toggle("Animate even when macOS Reduce Motion is on", isOn: $dazzleAlwaysAnimate)
+                    .help("Applies to the splash and Be Dazzled. Off: they follow System Settings → Accessibility → Display → Reduce motion.")
                 Picker("Host pane accent", selection: $accent) {
                     ForEach(AccentChoice.allCases) { Text($0.name).tag($0.rawValue) }
                 }
@@ -277,9 +287,18 @@ struct TransferSettings: View {
     @AppStorage(Pref.largeTransferMB) private var largeMB = 1000
     @AppStorage(Pref.remoteDeleteToBin) private var deleteToBin = true
     @AppStorage(Pref.remoteDeleteBackupMB) private var backupMB = 2000
+    @AppStorage(Pref.temporaryUploadNames) private var tempNames = true
 
     var body: some View {
         Form {
+            Section("Uploading") {
+                Toggle("Upload under a temporary name, then rename", isOn: $tempNames)
+                    .onChange(of: tempNames) { _, on in Task { await TransferQueue.shared.setTemporaryUploadNames(on) } }
+                Text(tempNames
+                     ? "Files are written as .name.easyftp-xxxx.part and renamed only once complete and size-checked, so web servers, watchers and scripts never pick up a half-written file. A replaced file is kept aside until the new one is in place."
+                     : "Files are written straight to their real names. Use this only for servers that refuse renames. A failed or cancelled upload leaves an incomplete file under the real name, and resume is off.")
+                    .font(.caption).foregroundStyle(tempNames ? Color.secondary : Color.orange).fixedSize(horizontal: false, vertical: true)
+            }
             Section("Double-click") {
                 Toggle("Double-clicking files uploads or downloads them", isOn: $doubleClickTransfers)
                 Text("Mac files go to the folder open on the host, host files to the folder open on the Mac. Folders still open on a double-click. Off: a double-click previews the file.")
@@ -323,7 +342,7 @@ struct TransferSettings: View {
                     .font(.caption).foregroundStyle(.secondary)
             }
             Section("Safety") {
-                LabeledContent("Partial files", value: "Written as .name.easyftp-xxxx.part, renamed when complete")
+                LabeledContent("Partial files", value: tempNames ? "Written as .name.easyftp-xxxx.part, renamed when complete" : "Uploads: written under the real name (temporary names off)")
                 LabeledContent("Replacing", value: "Original kept aside until the new file is in place")
                 LabeledContent("Retries", value: "Network errors only, 3 times with backoff")
                 LabeledContent("Resume", value: "SFTP and FTP(S), when the source is unchanged")

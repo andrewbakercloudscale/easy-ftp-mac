@@ -7,6 +7,7 @@ import UniformTypeIdentifiers
 struct TabStrip: View {
     @Environment(AppModel.self) private var app
     @Environment(\.colorScheme) private var scheme
+    @Environment(\.dazzled) private var dazzled
 
     var body: some View {
         HStack(spacing: 0) {
@@ -31,7 +32,17 @@ struct TabStrip: View {
         .frame(height: 36)
         .background(WindowDragArea())
         .background(scheme == .dark ? Color.black.opacity(0.35) : Color.black.opacity(0.06))
-        .overlay(alignment: .bottom) { Divider() }
+        .overlay(alignment: .bottom) {
+            if dazzled {
+                // A neon seam under the tabs.
+                LinearGradient(colors: Dazzle.rainbow, startPoint: .leading, endPoint: .trailing)
+                    .frame(height: 2)
+                    .shadow(color: Dazzle.accent.opacity(0.8), radius: 4)
+                    .allowsHitTesting(false)
+            } else {
+                Divider()
+            }
+        }
     }
 }
 
@@ -39,6 +50,7 @@ struct TabItem: View {
     @Environment(AppModel.self) private var app
     let ws: Workspace
     let selected: Bool
+    @Environment(\.dazzled) private var dazzled
     @State private var hover = false
     @State private var renaming = false
     @State private var newName = ""
@@ -78,9 +90,10 @@ struct TabItem: View {
         .frame(minWidth: 110, maxWidth: 260)
         .background(
             RoundedRectangle(cornerRadius: 7)
-                .fill(selected ? Color(nsColor: .windowBackgroundColor) : Color.primary.opacity(hover ? 0.07 : 0))
-                .shadow(color: .black.opacity(selected ? 0.15 : 0), radius: 1, y: 0.5)
+                .fill(selected ? (dazzled ? Dazzle.glass : Color(nsColor: .windowBackgroundColor)) : Color.primary.opacity(hover ? 0.07 : 0))
+                .shadow(color: dazzled && selected ? Dazzle.accent.opacity(0.6) : .black.opacity(selected ? 0.15 : 0), radius: dazzled ? 6 : 1, y: 0.5)
         )
+        .overlay { if dazzled && selected { RainbowStroke(cornerRadius: 7, lineWidth: 1.2) } }
         .overlay(alignment: .top) {
             if selected && ws.color != .none { RoundedRectangle(cornerRadius: 1).fill(ws.color.color).frame(height: 2).padding(.horizontal, 8) }
         }

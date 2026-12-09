@@ -107,6 +107,11 @@ final class AppModel {
     var updateProgress: Double = 0
     var previousSessionCrashed = false
 
+    /// Bumped when a batch this session watched finishes cleanly; the Be Dazzled theme
+    /// celebrates it with a sparkle burst.
+    var celebrations = 0
+    @ObservationIgnored private var activeBatches: Set<UUID> = []
+
     @ObservationIgnored let prompter = UIPrompter()
     @ObservationIgnored private var bannerTask: Task<Void, Never>?
 
@@ -119,15 +124,26 @@ final class AppModel {
             await TransferQueue.shared.configure(prompter: p, resolver: p) { snap in
                 Task { @MainActor [weak self] in
                     self?.refreshPanesAfter(snap.jobs)
+                    self?.noteFinishedBatches(snap.jobs)
                     self?.jobs = snap.jobs
                     self?.batches = snap.batches
                 }
             }
             await TransferQueue.shared.setLimits(perHost: UserDefaults.standard.integer(forKey: Pref.perHost),
                                                  global: UserDefaults.standard.integer(forKey: Pref.globalLimit))
+            await TransferQueue.shared.setTemporaryUploadNames(UserDefaults.standard.bool(forKey: Pref.temporaryUploadNames))
         }
         restoreTabs()
         if workspaces.isEmpty { newTab() }
+    }
+
+    private func noteFinishedBatches(_ jobs: [TransferJob]) {
+        let byBatch = Dictionary(grouping: jobs, by: \.batchID)
+        for (id, js) in byBatch {
+            if js.contains(where: { !$0.state.isTerminal }) { activeBatches.insert(id); continue }
+            guard activeBatches.remove(id) != nil else { continue }
+            if js.contains(where: { $0.state == .completed }), !js.contains(where: { $0.state == .failed }) { celebrations += 1 }
+        }
     }
 
     /// Reloads a pane whose folder just received a file, so finished transfers show up

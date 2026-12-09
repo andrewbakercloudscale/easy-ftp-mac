@@ -6,6 +6,7 @@ import SwiftUI
 struct QueueView: View {
     @Environment(AppModel.self) private var app
     let filterProfile: UUID?
+    @Environment(\.dazzled) private var dazzled
     @State private var expanded: Set<UUID> = []
     @State private var showFinished = true
 
@@ -56,9 +57,10 @@ struct QueueView: View {
                     }
                 }
                 .listStyle(.plain)
+                .scrollContentBackground(dazzled ? .hidden : .automatic)
             }
         }
-        .background(Color(nsColor: .controlBackgroundColor))
+        .paneSurface(dazzled, normal: Color(nsColor: .controlBackgroundColor))
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Transfer queue")
     }
@@ -85,7 +87,7 @@ struct JobRow: View {
             }
             if job.state == .transferring || job.state == .verifying || (job.state == .interrupted && job.bytesDone > 0) {
                 HStack(spacing: 8) {
-                    if let f = job.fraction { ProgressView(value: f).progressViewStyle(.linear) } else { ProgressView().progressViewStyle(.linear) }
+                    HouseProgress(fraction: job.fraction)
                     Text(progressText).font(.system(size: 10, design: .monospaced)).foregroundStyle(.secondary).fixedSize()
                 }
             }

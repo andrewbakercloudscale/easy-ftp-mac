@@ -143,7 +143,11 @@ enum TransferEngine {
 
     // MARK: upload
 
-    static func upload(_ job: TransferJob, backend b: RemoteBackend, cancel: CancelToken, progress: @escaping (Int64) -> Void,
+    /// - Parameter temporaryName: write under a hidden temporary name and rename it into place
+    ///   when complete (the default). False writes straight to the final name, for servers or
+    ///   workflows where a rename is not allowed; a failed upload then leaves a partial file.
+    static func upload(_ job: TransferJob, backend b: RemoteBackend, cancel: CancelToken, temporaryName: Bool = true,
+                       progress: @escaping (Int64) -> Void,
                        phase: (JobState) -> Void) throws -> (verification: String, partial: String?) {
         let fm = FileManager.default
         let localURL = URL(fileURLWithPath: job.localPath)
@@ -162,7 +166,7 @@ enum TransferEngine {
         let dir = RemotePath.parent(final)
         let name = RemotePath.name(final)
         guard RemotePath.isSafeName(name) else { throw FTPError.invalidPath(name) }
-        let safe = caps.contains(.safeCommit)
+        let safe = caps.contains(.safeCommit) && temporaryName
         let temp = safe ? (job.partialPath ?? RemotePath.join(dir, tempName(for: name, id: job.id))) : final
 
         // Resume only with an unchanged source and a partial no longer than it.
@@ -207,8 +211,11 @@ enum TransferEngine {
         if caps.contains(.stat) {
             let st = try b.stat(temp)
             guard st.size == size else {
-                try? b.remove(temp, isDirectory: false)
-                throw FTPError.verificationFailed("The server has \(ByteFormat.string(st.size)) of \(ByteFormat.string(size)) for \(name). The partial file was removed and nothing was replaced.")
+                if safe {
+                    try? b.remove(temp, isDirectory: false)
+                    throw FTPError.verificationFailed("The server has \(ByteFormat.string(st.size)) of \(ByteFormat.string(size)) for \(name). The partial file was removed and nothing was replaced.")
+                }
+                throw FTPError.verificationFailed("The server has \(ByteFormat.string(st.size)) of \(ByteFormat.string(size)) for \(name). It was written under its real name (temporary names are off), so the incomplete file is on the server. Retry the upload.")
             }
             verification = "Size matched (\(ByteFormat.string(size)))"
         }

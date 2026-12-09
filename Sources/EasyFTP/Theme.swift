@@ -133,9 +133,10 @@ struct HouseButtonStyle: ButtonStyle {
     @Environment(\.isEnabled) private var enabled
     @Environment(\.controlSize) private var size
     @Environment(\.colorScheme) private var scheme
+    @Environment(\.dazzled) private var dazzled
 
     func makeBody(configuration: Configuration) -> some View {
-        HouseButtonBody(configuration: configuration, prominent: prominent, enabled: enabled, size: size, dark: scheme == .dark)
+        HouseButtonBody(configuration: configuration, prominent: prominent, enabled: enabled, size: size, dark: scheme == .dark, dazzled: dazzled)
     }
 
     private struct HouseButtonBody: View {
@@ -144,11 +145,12 @@ struct HouseButtonStyle: ButtonStyle {
         let enabled: Bool
         let size: ControlSize
         let dark: Bool
+        let dazzled: Bool
         @State private var hover = false
 
         var body: some View {
             let pressed = configuration.isPressed
-            let accent = Color.accentColor
+            let accent = dazzled ? Dazzle.accent : Color.accentColor
             configuration.label
                 .font(font)
                 .lineLimit(1)
@@ -157,9 +159,17 @@ struct HouseButtonStyle: ButtonStyle {
                 .padding(.vertical, vPad)
                 .background(
                     RoundedRectangle(cornerRadius: radius, style: .continuous)
-                        .fill(prominent ? accent.opacity(pressed ? 0.75 : hover ? 0.9 : 1)
+                        .fill(prominent ? (dazzled ? Color.black.opacity(pressed ? 0.25 : 0) : accent.opacity(pressed ? 0.75 : hover ? 0.9 : 1))
                                         : accent.opacity(pressed ? 0.28 : hover ? 0.2 : (dark ? 0.2 : 0.12)))
                 )
+                .background {
+                    // Dazzled: a neon gradient under the primary action, glowing on hover.
+                    if dazzled && prominent {
+                        RoundedRectangle(cornerRadius: radius, style: .continuous)
+                            .fill(LinearGradient(colors: [Dazzle.palette[0], Dazzle.palette[1], Dazzle.palette[2]], startPoint: .leading, endPoint: .trailing))
+                            .shadow(color: Dazzle.accent.opacity(enabled ? (hover ? 0.9 : 0.55) : 0), radius: hover ? 10 : 6)
+                    }
+                }
                 .overlay(
                     RoundedRectangle(cornerRadius: radius, style: .continuous)
                         .strokeBorder(prominent ? Color.black.opacity(0.12) : accent.opacity(0.45), lineWidth: 1)

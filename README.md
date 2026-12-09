@@ -24,7 +24,7 @@ It is a Swift rewrite of Easy FTP (2016, Visual Basic 6), built for modern, encr
   - You are warned before transfers above a size you choose (default 1 GB), and before downloads that will not fit on the Mac.
   - The queue has per-host limits, retries and resume.
   - When a file already exists you choose Skip, Keep Both or Replace.
-  - Files land under a temporary `.part` name and are moved into place only when complete.
+  - **Temporary names (on by default):** uploads are written as a hidden `.name.easyftp-xxxx.part` file and renamed only once complete and size-checked, so web servers, file watchers and import scripts never pick up a half-written file. A replaced file is kept aside until the new one is in place. Turn it off in Settings → Transfers → Uploading for servers that refuse renames.
   - Optional: double-click a file to upload or download it.
 - **Deleting on a host:**
   - Servers have no Bin. By default, what you delete is first downloaded to the macOS Bin, in a folder named after the host.
@@ -43,6 +43,12 @@ It is a Swift rewrite of Easy FTP (2016, Visual Basic 6), built for modern, encr
   - Hover a favourite to see its full path.
   - ⌃1–⌃9 jump to the first nine.
   - Right-click a favourite to rename it, reorder it or remove it.
+- **Looks:**
+  - **System, Light, Dark and Be Dazzled** (Settings → Appearance). Dark and Be Dazzled apply to every window, Settings and the log included.
+  - **Be Dazzled:** a drifting aurora behind the window, a neon seam under the tabs, glowing gradient buttons, rainbow progress bars with a travelling shine, and a burst of sparkles when a batch of transfers finishes. Text always sits on dark glass, so it stays readable.
+  - An animated **splash** when the app opens (click to skip; can be turned off).
+  - macOS **Reduce Motion** is respected; a switch lets the splash and Be Dazzled animate anyway.
+  - Per-host colours and tags, window tint, row density, text size and optional columns.
 - **Saved hosts:**
   - Sort by recently connected, by name, or by tag.
   - Tags such as `PROD` and `UAT`, and 27 colours.
@@ -87,8 +93,12 @@ After the first open, updates install themselves from inside the app (About → 
 | Folder uploads are sized first; choose subfolders or top level only. | ⌃⌫ deletes on the host, copying to the Mac's Bin first. |
 | ![Settings → Shortcuts](docs/screenshots/shortcuts.png) | ![Settings → Security: Touch ID](docs/screenshots/security.png) |
 | Every shortcut can be re-recorded, reset or exported. | Optional Touch ID before any sign-in, plus trusted host keys. |
-| ![Settings → Transfers](docs/screenshots/transfer-settings.png) | |
-| Double-click to transfer, large-transfer warning, Bin copies. | |
+| ![Settings → Transfers](docs/screenshots/transfer-settings.png) | ![Settings → Appearance](docs/screenshots/appearance.png) |
+| Temporary upload names, double-click, large-transfer warning, Bin copies. | System, Light, Dark or Be Dazzled; splash; Reduce Motion. |
+| ![Be Dazzled theme with sparkles](docs/screenshots/dazzle.png) | ![Dark mode](docs/screenshots/dark.png) |
+| Be Dazzled: aurora, neon tabs and a sparkle burst as a batch finishes. | Dark mode. |
+| ![Splash screen](docs/screenshots/splash.png) | |
+| The splash as the app opens. | |
 
 ## Keyboard shortcuts
 
@@ -137,7 +147,7 @@ SKIP_TESTS=1 bash scripts/build-app.sh --zip   # also writes dist/<zip> and dist
 
 ```bash
 bash TestServers/setup.sh            # generates a throwaway CA, certificates and SSH keys; starts Docker servers
-swift test                           # 61 tests: unit, security regressions, and live protocol round trips
+swift test                           # 64 tests: unit, security regressions, and live protocol round trips
 ```
 
 Testing uses these local Docker containers only; nothing is tested against real servers. They bind to 127.0.0.1 only:
@@ -164,6 +174,7 @@ Without the servers running, the integration tests are skipped, not failed.
 | `LocalSizerTests` | sizing an upload, with subfolders and top level only |
 | `KeyBindingTests` | shortcut parsing, display, and shortcuts.json problems |
 | `LoginApprovalTests` | a refused Touch ID stops the connection before anything is sent |
+| `TemporaryNameTests` | uploads are written only under a hidden `.part` name and renamed; with the option off, straight to the real name; on by default |
 
 ## Self-hosted updates
 

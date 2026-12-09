@@ -16,6 +16,9 @@ public actor TransferQueue {
     public var perHost = 2
     public var global = 4
     public var maxRetries = 3
+    /// Uploads are written as `.name.easyftp-xxxx.part` and renamed into place when complete,
+    /// so nothing watching the folder picks up a half-written file. On by default.
+    public var temporaryUploadNames = true
 
     private var jobs: [UUID: TransferJob] = [:]
     private var order: [UUID] = []
@@ -78,6 +81,11 @@ public actor TransferQueue {
         self.perHost = max(1, min(perHost, 8))
         self.global = max(1, min(global, 16))
         pump()
+    }
+
+    public func setTemporaryUploadNames(_ on: Bool) {
+        temporaryUploadNames = on
+        Log.shared.info("queue", "Upload naming", ["temporaryNames": .plain(String(on))])
     }
 
     public func snapshot() -> Snapshot { Snapshot(jobs: order.compactMap { jobs[$0] }, batches: batches) }
@@ -496,13 +504,14 @@ public actor TransferQueue {
             Task { await self?.progress(id, bytes: bytes, started: started) }
         }
         let snapshot = j
+        let useTemp = temporaryUploadNames
         let root = downloadRoot(j.batchID)
         if j.direction == .download && root == nil {
             throw FTPError.invalidPath("This download no longer knows which folder it belongs in. Queue it again.")
         }
         let result = try await conn.run(token) { b, c in
             if snapshot.direction == .upload {
-                return try TransferEngine.upload(snapshot, backend: b, cancel: c, progress: progress) { phase in
+                return try TransferEngine.upload(snapshot, backend: b, cancel: c, temporaryName: useTemp, progress: progress) { phase in
                     Task { [weak self] in await self?.setPhase(id, phase) }
                 }
             } else {

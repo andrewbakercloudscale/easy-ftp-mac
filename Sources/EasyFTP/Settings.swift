@@ -2,10 +2,10 @@ import EasyFTPCore
 import SwiftUI
 
 enum AppearanceMode: String, CaseIterable, Identifiable {
-    case system, light, dark
+    case system, light, dark, dazzle
     var id: String { rawValue }
-    var name: String { rawValue.capitalized }
-    var colorScheme: ColorScheme? { self == .light ? .light : self == .dark ? .dark : nil }
+    var name: String { self == .dazzle ? "Be Dazzled" : rawValue.capitalized }
+    var colorScheme: ColorScheme? { self == .light ? .light : (self == .dark || self == .dazzle) ? .dark : nil }
 }
 
 enum RowDensity: String, CaseIterable, Identifiable {
@@ -52,6 +52,12 @@ enum Pref {
     static let remoteDeleteToBin = "remoteDeleteToBin"
     /// The largest backup made before a delete, in MB.
     static let remoteDeleteBackupMB = "remoteDeleteBackupMB"
+    /// Upload as a hidden .part file and rename when complete. On by default.
+    static let temporaryUploadNames = "temporaryUploadNames"
+    /// Be Dazzled animates even when macOS Reduce Motion is on.
+    static let dazzleAlwaysAnimate = "dazzleAlwaysAnimate"
+    /// The animated splash when the app opens.
+    static let showSplash = "showSplash"
 
     static func registerDefaults() {
         UserDefaults.standard.register(defaults: [
@@ -78,6 +84,9 @@ enum Pref {
             largeTransferMB: 1000,
             remoteDeleteToBin: true,
             remoteDeleteBackupMB: 2000,
+            temporaryUploadNames: true,
+            dazzleAlwaysAnimate: false,
+            showSplash: true,
         ])
     }
 }
