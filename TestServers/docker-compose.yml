@@ -20,3 +20,18 @@ services:
       - "127.0.0.1:2123:2123"
       - "127.0.0.1:2990:2990"
       - "127.0.0.1:30000-30039:30000-30039"
+  s3:
+    # S3-compatible object storage (Versity gateway over a plain folder) over TLS with the test CA.
+    image: versity/versitygw:latest
+    command: ["--access", "easyftp-access", "--secret", "easyftp-test-secret", "--port", ":9000",
+              "--cert", "/certs/server.pem", "--key", "/certs/server.key", "posix", "/data"]
+    volumes: ["./certs:/certs:ro"]
+    tmpfs: ["/data"]
+    ports: ["127.0.0.1:2900:9000"]
+  webdav:
+    # WebDAV over TLS with the test CA (rclone), user davuser.
+    image: rclone/rclone:latest
+    command: ["serve", "webdav", "/data", "--addr", ":8080", "--user", "davuser", "--pass", "easyftp-test-pw",
+              "--cert", "/certs/server.pem", "--key", "/certs/server.key", "--dir-cache-time", "0s"]
+    volumes: ["./certs:/certs:ro"]
+    ports: ["127.0.0.1:2880:8080"]

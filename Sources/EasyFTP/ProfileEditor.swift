@@ -50,13 +50,13 @@ struct ProfileEditor: View {
                         if profile.sshAlias?.isEmpty ?? true {
                             EditorRow("Host") {
                                 HStack(spacing: 10) {
-                                    TextField("", text: $profile.host, prompt: Text("host.example.com")).textFieldStyle(.house)
+                                    TextField("", text: $profile.host, prompt: Text(hostPrompt)).textFieldStyle(.house)
                                     Text("Port").foregroundStyle(.secondary)
                                     TextField("", value: $profile.port, format: .number.grouping(.never)).textFieldStyle(.house).frame(width: 70)
                                 }
                             }
                         }
-                        EditorRow("User name") {
+                        EditorRow(profile.protocolKind == .s3 ? "Access key ID" : "User name") {
                             TextField("", text: $profile.username, prompt: Text(profile.sshAlias != nil ? "from alias" : (profile.protocolKind.isSSH ? NSUserName() : "required"))).textFieldStyle(.house)
                         }
                     }
@@ -68,9 +68,9 @@ struct ProfileEditor: View {
                             }
                         }
                         if !profile.protocolKind.isSSH || profile.auth == .password || profile.auth == .keyboardInteractive {
-                            EditorRow("Password") {
+                            EditorRow(profile.protocolKind == .s3 ? "Secret key" : "Password") {
                                 VStack(alignment: .leading, spacing: 6) {
-                                    SecureField("", text: $password, prompt: Text(hasStoredPassword ? "Saved — leave blank to keep" : "Password")).textFieldStyle(.house)
+                                    SecureField("", text: $password, prompt: Text(hasStoredPassword ? "Saved — leave blank to keep" : (profile.protocolKind == .s3 ? "Secret access key" : "Password"))).textFieldStyle(.house)
                                     HStack {
                                         Toggle("Save in Keychain", isOn: $savePassword).toggleStyle(.checkbox)
                                         Spacer()
@@ -108,7 +108,21 @@ struct ProfileEditor: View {
                             Toggle("I understand; allow unencrypted FTP for this host", isOn: $profile.plainFTPAcknowledged).toggleStyle(.checkbox)
                         }
                     }
-                    if profile.protocolKind == .ftpsExplicit || profile.protocolKind == .ftpsImplicit {
+                    if profile.protocolKind == .s3 {
+                        EditorSection("S3", symbol: "shippingbox.fill") {
+                            EditorRow("Region", hint: "The bucket's region, used to sign requests. Left empty it is read from the endpoint (s3.eu-west-1.amazonaws.com, s3.us-west-004.backblazeb2.com), \"auto\" for Cloudflare R2, else us-east-1.") {
+                                TextField("", text: Binding(get: { profile.region ?? "" }, set: { profile.region = $0.isEmpty ? nil : $0.lowercased() }),
+                                          prompt: Text(S3Region.guess(host: profile.host))).textFieldStyle(.house).frame(maxWidth: 220)
+                            }
+                            EditorNote("The top level lists your buckets; folders inside are key prefixes. A key limited to one bucket: set Host folder below to /bucket-name. Uploads appear only when complete, so no temporary names are needed.")
+                        }
+                    }
+                    if profile.protocolKind == .webdav {
+                        EditorSection("WebDAV", symbol: "globe") {
+                            EditorNote("HTTPS only. Set Host folder below to the service's WebDAV path, for example /remote.php/dav/files/USER for Nextcloud, or /dav for many NAS boxes.")
+                        }
+                    }
+                    if profile.protocolKind == .ftpsExplicit || profile.protocolKind == .ftpsImplicit || profile.protocolKind.isCloud {
                         EditorSection("Certificates", symbol: "checkmark.seal.fill") {
                             EditorRow("Extra CA", hint: "For servers signed by a private CA. The chain and host name are always checked; invalid, expired and self-signed certificates are refused, with no fallback to plain FTP.") {
                                 HStack {
@@ -169,6 +183,14 @@ struct ProfileEditor: View {
         }
         .frame(width: 620, height: 720)
         .onAppear { hasStoredPassword = Keychain.get(profile.id, kind: .password) != nil }
+    }
+
+    private var hostPrompt: String {
+        switch profile.protocolKind {
+        case .s3: return "s3.eu-west-1.amazonaws.com"
+        case .webdav: return "cloud.example.com"
+        default: return "host.example.com"
+        }
     }
 
     private func setProtocol(_ k: ProtocolKind) {

@@ -1,7 +1,7 @@
 import Foundation
 
 public enum ProtocolKind: String, Codable, Sendable, CaseIterable, Identifiable {
-    case sftp, scp, ftpsExplicit, ftpsImplicit, ftp
+    case sftp, scp, ftpsExplicit, ftpsImplicit, ftp, s3, webdav
 
     public var id: String { rawValue }
 
@@ -12,6 +12,8 @@ public enum ProtocolKind: String, Codable, Sendable, CaseIterable, Identifiable 
         case .ftpsExplicit: return "FTPS (explicit)"
         case .ftpsImplicit: return "FTPS (implicit)"
         case .ftp: return "FTP (unencrypted)"
+        case .s3: return "S3 (AWS, B2, R2, Wasabi, MinIO…)"
+        case .webdav: return "WebDAV (HTTPS)"
         }
     }
 
@@ -21,6 +23,8 @@ public enum ProtocolKind: String, Codable, Sendable, CaseIterable, Identifiable 
         case .scp: return "SCP"
         case .ftpsExplicit, .ftpsImplicit: return "FTPS"
         case .ftp: return "FTP"
+        case .s3: return "S3"
+        case .webdav: return "WebDAV"
         }
     }
 
@@ -29,10 +33,14 @@ public enum ProtocolKind: String, Codable, Sendable, CaseIterable, Identifiable 
         case .sftp, .scp: return 22
         case .ftpsExplicit, .ftp: return 21
         case .ftpsImplicit: return 990
+        case .s3, .webdav: return 443
         }
     }
 
     public var isSSH: Bool { self == .sftp || self == .scp }
+    /// Object and web storage over HTTPS.
+    public var isCloud: Bool { self == .s3 || self == .webdav }
+    public var isFTP: Bool { self == .ftp || self == .ftpsExplicit || self == .ftpsImplicit }
     public var isEncrypted: Bool { self != .ftp }
 }
 
@@ -180,6 +188,8 @@ public struct HostProfile: Codable, Sendable, Identifiable, Hashable {
     /// Bookmarked folders for this session, on either side, in the order the user keeps them.
     /// Optional so profiles saved before favourites existed still load.
     public var favorites: [FavoriteFolder]?
+    /// S3 only: the signing region, e.g. eu-west-1. Empty means us-east-1 (or "auto" for R2).
+    public var region: String?
 
     public init(id: UUID = UUID(), label: String = "", host: String = "", port: Int? = nil, username: String = "",
                 protocolKind: ProtocolKind = .sftp, auth: AuthMethod = .password, keyPath: String? = nil,
@@ -217,10 +227,14 @@ public struct HostProfile: Codable, Sendable, Identifiable, Hashable {
             if host.rangeOfCharacter(from: CharacterSet(charactersIn: " /\\@\n\r\t")) != nil { return "The host name contains characters a host name cannot have." }
         }
         if !(1...65535).contains(port) { return "The port must be between 1 and 65535." }
+        if protocolKind == .s3 && username.isEmpty { return "Enter the access key ID in User name." }
+        if protocolKind == .s3, let r = region, !r.isEmpty, r.range(of: "^[a-z0-9-]{1,32}$", options: .regularExpression) == nil {
+            return "The region is a short name such as eu-west-1."
+        }
         if !protocolKind.isSSH && username.isEmpty { return "Enter a user name (use 'anonymous' for anonymous FTP)." }
         if protocolKind == .ftp && !plainFTPAcknowledged { return "Plain FTP sends your password and files unencrypted. Tick the acknowledgement to use it." }
         if protocolKind.isSSH && auth == .publicKey && (keyPath?.isEmpty ?? true) && (sshAlias?.isEmpty ?? true) { return "Choose a private key file." }
-        if !protocolKind.isSSH && auth != .password { return "FTP and FTPS sign in with a password." }
+        if !protocolKind.isSSH && auth != .password { return "\(protocolKind.short) signs in with a password." }
         if let e = environmentLabel, e.count > 12 { return "Keep the environment label to 12 characters." }
         return nil
     }

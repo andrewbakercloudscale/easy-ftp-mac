@@ -51,6 +51,11 @@ public struct ConnectionTarget: Sendable {
     public var customCAPath: String?
     public var profileID: UUID?
     public var label: String
+    /// S3: the signing region. WebDAV: unused.
+    public var region: String?
+    /// The profile's host folder, for HTTP services whose root is not "/" (Nextcloud's
+    /// /remote.php/dav/files/<user>, for one).
+    public var startPath: String?
 
     public var endpoint: String { "\(host):\(port)" }
 
@@ -109,9 +114,12 @@ public struct ConnectionTarget: Sendable {
             ids = ["id_ed25519", "id_ecdsa", "id_rsa"].map { NSHomeDirectory() + "/.ssh/" + $0 }
                 .filter { FileManager.default.fileExists(atPath: $0) }
         }
-        return ConnectionTarget(host: host, port: port, username: user, protocolKind: p.protocolKind, auth: p.auth,
-                                identityFiles: ids, proxyCommand: proxy, scpOnly: p.scpOnly,
-                                customCAPath: p.customCAPath, profileID: p.id, label: p.displayName)
+        var t = ConnectionTarget(host: host, port: port, username: user, protocolKind: p.protocolKind, auth: p.auth,
+                                 identityFiles: ids, proxyCommand: proxy, scpOnly: p.scpOnly,
+                                 customCAPath: p.customCAPath, profileID: p.id, label: p.displayName)
+        t.region = p.region
+        t.startPath = p.remoteStart
+        return t
     }
 }
 
@@ -177,6 +185,8 @@ public enum BackendFactory {
         switch t.protocolKind {
         case .sftp, .scp: return SSHBackend(target: t)
         case .ftp, .ftpsExplicit, .ftpsImplicit: return CurlFTPBackend(target: t)
+        case .s3: return S3Backend(target: t)
+        case .webdav: return WebDAVBackend(target: t)
         }
     }
 }
