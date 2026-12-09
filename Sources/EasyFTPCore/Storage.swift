@@ -81,6 +81,32 @@ public enum Keychain {
         }
     }
 
+    /// An app-wide setting kept in the Keychain rather than preferences, so it cannot be switched
+    /// off with `defaults write` (used for "Require Touch ID to connect").
+    public static func setFlag(_ name: String, _ on: Bool) throws {
+        let base: [String: Any] = [kSecClass as String: kSecClassGenericPassword,
+                                   kSecAttrService as String: service,
+                                   kSecAttrAccount as String: "setting:\(name)"]
+        SecItemDelete(base as CFDictionary)
+        guard on else { return }
+        var add = base
+        add[kSecValueData as String] = Data("1".utf8)
+        add[kSecAttrAccessible as String] = kSecAttrAccessibleWhenUnlocked
+        add[kSecAttrLabel as String] = "CloudScale Easy FTP (setting)"
+        let s = SecItemAdd(add as CFDictionary, nil)
+        guard s == errSecSuccess else { throw FTPError.local("The Keychain refused to save the setting (\(s)).") }
+    }
+
+    public static func flag(_ name: String) -> Bool {
+        let q: [String: Any] = [kSecClass as String: kSecClassGenericPassword,
+                                kSecAttrService as String: service,
+                                kSecAttrAccount as String: "setting:\(name)",
+                                kSecReturnData as String: true,
+                                kSecMatchLimit as String: kSecMatchLimitOne]
+        var out: CFTypeRef?
+        return SecItemCopyMatching(q as CFDictionary, &out) == errSecSuccess && (out as? Data) == Data("1".utf8)
+    }
+
     public static func get(_ profile: UUID, kind: Kind) -> String? {
         let q: [String: Any] = [kSecClass as String: kSecClassGenericPassword,
                                 kSecAttrService as String: service,
@@ -155,6 +181,7 @@ public final class ProfileStore: @unchecked Sendable {
             c.keyPath = nil
             c.customCAPath = nil
             c.lastUsed = nil
+            c.favorites = c.favorites.map { $0.filter { $0.side == .remote } }
             return c
         }
         let e = JSONEncoder()
@@ -179,6 +206,18 @@ public final class ProfileStore: @unchecked Sendable {
             p.customCAPath = nil
             p.localStart = nil
             p.lastUsed = nil
+            // Mac folders belong to the Mac that exported them; host folders must be safe paths.
+            p.favorites = p.favorites.map { favs in
+                Array(favs.filter { $0.side == .remote && FavoriteFolder.isAcceptable($0.path, side: .remote) }
+                    .prefix(HostProfile.maxFavoritesPerSide))
+                    .map { f in
+                        var f = f
+                        f.id = UUID()
+                        if f.name.isEmpty || RemotePath.hasControlBreak(f.name) { f.name = FavoriteFolder.defaultName(for: f.path) }
+                        f.name = String(f.name.prefix(60))
+                        return f
+                    }
+            }
             if let a = p.sshAlias, !(aliases.contains(a) && SSHConfig.isSafeToken(a)) { p.sshAlias = nil }
             if !p.username.isEmpty && !SSHConfig.isSafeToken(p.username) { p.username = "" }
             return p

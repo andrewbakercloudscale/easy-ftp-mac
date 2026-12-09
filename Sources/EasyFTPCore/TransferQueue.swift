@@ -86,12 +86,16 @@ public actor TransferQueue {
 
     /// Queues local files and folders to upload into `remoteDir` on `profile`'s host.
     @discardableResult
-    public func enqueueUpload(profile: HostProfile, localPaths: [String], remoteDir: String, policy: ConflictPolicy = .ask) -> UUID {
+    /// - Parameter includeSubfolders: false copies only the files directly inside each selected
+    ///   folder (the folder itself is still created on the host); true copies the whole tree.
+    public func enqueueUpload(profile: HostProfile, localPaths: [String], remoteDir: String, policy: ConflictPolicy = .ask,
+                              includeSubfolders: Bool = true) -> UUID {
         let plan = TransferPlan(direction: .upload, profile: profile, sources: localPaths, destination: remoteDir, submitted: Date())
         let batch = TransferBatch(id: UUID(), plan: plan, policy: policy, skippedLinks: [], scanError: nil, scanning: true)
         batches[batch.id] = batch
-        Log.shared.info("queue", "Upload queued", ["items": .plain(String(localPaths.count)), "profile": .sensitive(profile.displayName), "to": .sensitive(remoteDir)])
-        scanLocal(batch: batch.id, paths: localPaths, remoteDir: remoteDir, profile: profile)
+        Log.shared.info("queue", "Upload queued", ["items": .plain(String(localPaths.count)), "profile": .sensitive(profile.displayName),
+                                                   "to": .sensitive(remoteDir), "subfolders": .plain(String(includeSubfolders))])
+        scanLocal(batch: batch.id, paths: localPaths, remoteDir: remoteDir, profile: profile, includeSubfolders: includeSubfolders)
         return batch.id
     }
 
@@ -143,7 +147,7 @@ public actor TransferQueue {
 
     static let maxScanEntries = 100_000
 
-    private func scanLocal(batch: UUID, paths: [String], remoteDir: String, profile: HostProfile) {
+    private func scanLocal(batch: UUID, paths: [String], remoteDir: String, profile: HostProfile, includeSubfolders: Bool = true) {
         Task.detached(priority: .userInitiated) { [weak self] in
             var count = 0
             let fm = FileManager.default
@@ -184,7 +188,8 @@ public actor TransferQueue {
                 var parents: [String: (UUID, String)] = [url.standardizedFileURL.path: (root.id, remote)]
                 let keys: [URLResourceKey] = [.isDirectoryKey, .isSymbolicLinkKey, .isRegularFileKey, .fileSizeKey, .contentModificationDateKey]
                 // The enumerator reports symlinks as links and never descends into them.
-                guard let en = fm.enumerator(at: url, includingPropertiesForKeys: keys, options: [], errorHandler: { u, e in
+                guard let en = fm.enumerator(at: url, includingPropertiesForKeys: keys,
+                                             options: includeSubfolders ? [] : [.skipsSubdirectoryDescendants], errorHandler: { u, e in
                     skipped.append(u.path + " (\(e.localizedDescription))"); return true
                 }) else { continue }
                 while let item = en.nextObject() as? URL {
@@ -203,6 +208,7 @@ public actor TransferQueue {
                     let r = RemotePath.join(parentRemote, RemotePath.serverName(item.lastPathComponent))
                     if rv?.isSymbolicLink == true { skipped.append(local); continue }
                     if rv?.isDirectory == true {
+                        if !includeSubfolders { continue }
                         let d = mk(.directory, local, r, nil, nil, parentID)
                         parents[local] = (d.id, r)
                         pendingJobs.append(d)

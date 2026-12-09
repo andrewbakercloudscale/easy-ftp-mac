@@ -140,16 +140,15 @@ final class Permissions {
 
 /// The "Grant Permissions" button on the home screen, with how many are still needed.
 struct PermissionsButton: View {
+    @Environment(AppModel.self) private var app
     @State private var perms = Permissions.shared
-    @State private var showing = false
     var body: some View {
-        Button { perms.refresh(); showing = true } label: {
+        Button { perms.refresh(); app.showingPermissions = true } label: {
             Label(perms.missingRequired == 0 ? "Permissions" : "Grant Permissions (\(perms.missingRequired))",
                   systemImage: perms.missingRequired == 0 ? "checkmark.shield" : "lock.shield")
         }
         .controlSize(.large)
         .help("See and grant every macOS permission Easy FTP uses, in one place")
-        .sheet(isPresented: $showing) { PermissionsSheet().buttonStyle(.house) }
     }
 }
 

@@ -3,34 +3,121 @@
 A native macOS file-transfer app: your Mac on the left, a server on the right, one workspace per tab.
 It is a Swift rewrite of Easy FTP (2016, Visual Basic 6), built for modern, encrypted protocols.
 
+![Connected: Mac on the left, host on the right, favourite folders under each path bar, and the transfer queue](docs/screenshots/main.png)
+
+## Features
+
 - **Protocols:**
   - SFTP
   - legacy SCP, including SCP-only servers
   - FTPS, explicit and implicit
   - plain FTP, only after you acknowledge it is unencrypted for that host
-- **Trust:**
+- **Trust and sign-in:**
   - SSH host keys are pinned by SHA-256, and a changed key is blocked until you type REPLACE.
   - FTPS certificates and host names are always verified, with no fallback to plain FTP.
   - Passwords and passphrases are kept in the Keychain only.
-  - Production hosts (tag `PROD`) ask before every connect.
+  - Production hosts (tag `PROD` or `LIVE`, or colour red) ask before every connect.
+  - **Require Touch ID to connect** (Settings → Security): every sign-in to any server needs your fingerprint first. It is stored in the Keychain, and turning it off needs Touch ID too.
 - **Transfers:**
-  - a queue with per-host limits, retries and resume;
-  - Skip, Keep Both or Replace when a file already exists;
-  - files land under a temporary `.part` name and are moved into place only when complete, so a failed transfer never replaces a good file.
+  - Upload sits under the Mac pane, Download under the host pane.
+  - Folder uploads are sized first. If a folder has subfolders, you choose **Upload with Subfolders** or **Top Level Only**.
+  - You are warned before transfers above a size you choose (default 1 GB), and before downloads that will not fit on the Mac.
+  - The queue has per-host limits, retries and resume.
+  - When a file already exists you choose Skip, Keep Both or Replace.
+  - Files land under a temporary `.part` name and are moved into place only when complete.
+  - Optional: double-click a file to upload or download it.
+- **Deleting on a host:**
+  - Servers have no Bin. By default, what you delete is first downloaded to the macOS Bin, in a folder named after the host.
+  - Nothing is deleted unless the copy is complete.
+  - ⌃⌫ deletes the selection.
 - **Workspace:**
-  - Finder-style views: Icons, List, Columns and Gallery;
-  - Quick Look;
-  - tabs with a colour and tag;
-  - linked navigation between the two panes;
+  - Finder-style views: Icons, List, Columns and Gallery.
+  - Quick Look.
+  - Tabs with a colour and tag.
+  - Linked navigation between the two panes.
   - `~/.ssh/config` aliases, including ProxyCommand (for example Cloudflare Access).
+  - Right-click menus have icons.
+- **Favourite folders, per host:**
+  - Press ☆ in the path bar (or ⌘D) to bookmark a folder. It appears in a bar under the path, like a browser's bookmarks bar.
+  - The Mac side and the host side each have their own bar.
+  - Hover a favourite to see its full path.
+  - ⌃1–⌃9 jump to the first nine.
+  - Right-click a favourite to rename it, reorder it or remove it.
+- **Saved hosts:**
+  - Sort by recently connected, by name, or by tag.
+  - Tags such as `PROD` and `UAT`, and 27 colours.
+  - A single click selects a host; Connect, Return or a double-click connects.
+- **Keyboard:**
+  - Almost every command has a shortcut, and all of them can be changed in Settings → Shortcuts.
+  - For developers, they can also be changed in a JSON file (see below).
+- **Permissions:** one **Grant Permissions** button on the home screen covers Desktop, Documents, Downloads, local network and (optionally) Full Disk Access.
 - **Diagnostics:**
-  - a structured log window with filters;
+  - A structured log window with filters.
   - Share Logs produces a redacted zip, in which host names, user names and paths are replaced by tokens.
 - **Updates:**
-  - from GitHub Releases or from your own S3 bucket or web server (Settings → Logs & Updates);
-  - a build installs only if it is signed by the same developer as the copy you are running.
+  - A pill appears in the tab bar when a new version is out.
+  - Updates come from GitHub Releases, or from your own S3 bucket or web server (Settings → Logs & Updates).
+  - A build installs only if it is signed by the same developer as the copy you are running.
 
 Requires macOS 14 or later on Apple silicon.
+
+## Install
+
+1. Download `CloudScale-Easy-FTP-<version>.zip` from [Releases](https://github.com/andrewbakercloudscale/easy-ftp-mac/releases).
+2. Unzip it and move **CloudScale Easy FTP** to Applications.
+3. **First open:** the release isn't notarised, so on first open you'll need to right-click the app and choose **Open**, then **Open** again in the dialog.
+   - On macOS 15 (Sequoia) and later, right-click → Open no longer offers the bypass. Instead:
+     1. Open the app once and dismiss the warning.
+     2. Go to **System Settings → Privacy & Security**.
+     3. Scroll to Security and click **Open Anyway** next to CloudScale Easy FTP.
+   - Or, from Terminal: `xattr -dr com.apple.quarantine "/Applications/CloudScale Easy FTP.app"`
+4. On first launch, press **Grant Permissions** on the home screen to give folder and local-network access in one place.
+
+After the first open, updates install themselves from inside the app (About → Update).
+
+## Screenshots
+
+| | |
+|---|---|
+| ![Home: saved hosts with tags, sorting and Grant Permissions](docs/screenshots/home.png) | ![Host editor](docs/screenshots/editor.png) |
+| Home: saved hosts with tags and sorting. Nothing connects on a single click. | Host editor: connection, sign-in, colour and tag. |
+| ![Gallery and icon views](docs/screenshots/views.png) | ![Permissions in one place](docs/screenshots/permissions.png) |
+| Gallery view on the Mac, Icons on the host. | Every macOS permission in one sheet. |
+
+## Keyboard shortcuts
+
+All of these can be changed in **Settings → Shortcuts**: click a shortcut and press new keys. Esc cancels and ⌫ removes the shortcut. The same tab shows conflicts and can reset any shortcut.
+
+| Command | Default |
+|---|---|
+| New tab / Close tab / Reopen closed tab | ⌘T / ⌘W / ⇧⌘T |
+| Next / previous tab, tab 1–9 | ⇧⌘] / ⇧⌘[, ⌘1–⌘9 |
+| New host / Edit host | ⌘N / ⌘E |
+| Connect / Disconnect | ⌘K / ⇧⌘K |
+| Go to path / Refresh / Home folder | ⌘L / ⌘R / ⇧⌘H |
+| Back / Forward / Enclosing folder | ⌘[ / ⌘] / ⌘↑ |
+| Focus Mac / host pane, switch pane | ⌥⌘1 / ⌥⌘2, ⌘\ |
+| Add or remove favourite, favourites 1–9 | ⌘D, ⌃1–⌃9 |
+| Upload / Download selection | ⌥⌘→ / ⌥⌘← |
+| Delete selection | ⌃⌫ |
+| New folder / Rename / Copy path | ⇧⌘N / ⌥⌘R / ⌥⌘C |
+| Show hidden files | ⇧⌘. |
+| Icons / List / Columns / Gallery | ⌃⌘1–⌃⌘4 |
+| Show queue / Retry failed / Cancel all | ⌘J / ⌥⌘Y / ⌥⌘. |
+| Log / Permissions / Shortcut settings | ⌥⌘L / ⌥⌘P / ⌥⌘K |
+
+**For developers:** changes are saved to `~/Library/Application Support/CloudScale Easy FTP/shortcuts.json`. The file maps an action id to a shortcut such as `"cmd+shift+k"`; `null` turns a shortcut off. Only changed shortcuts are written to the file.
+
+```json
+{ "connect": "cmd+opt+c", "favorite1": "cmd+opt+1", "deleteSelection": null }
+```
+
+- Settings → Shortcuts → Developer has these commands:
+  - **Reveal shortcuts.json**
+  - **Reload from File**
+  - **Export All**, which writes every id with its current shortcut
+  - **Import**
+- Lines the app cannot use are listed in Settings → Shortcuts and in the log. They are never fatal.
 
 ## Build
 
@@ -44,10 +131,10 @@ SKIP_TESTS=1 bash scripts/build-app.sh --zip   # also writes dist/<zip> and dist
 
 ```bash
 bash TestServers/setup.sh            # generates a throwaway CA, certificates and SSH keys; starts Docker servers
-swift test                           # 43 tests: unit, security regressions, and live protocol round trips
+swift test                           # 61 tests: unit, security regressions, and live protocol round trips
 ```
 
-The Docker servers bind to 127.0.0.1 only:
+Testing uses these local Docker containers only; nothing is tested against real servers. They bind to 127.0.0.1 only:
 
 | Service | Port |
 |---|---|
@@ -63,9 +150,14 @@ Without the servers running, the integration tests are skipped, not failed.
 | Suite | Covers |
 |---|---|
 | `BackendIntegrationTests` | every protocol end to end, certificate refusal, changed and declined host keys, wrong password, permission errors |
-| `QueueIntegrationTests` | folder round trip with hash comparison, conflict policies, cancel never leaving a final file, path-escape refusal |
+| `QueueIntegrationTests` | folder round trip with hash comparison, top-level-only uploads, conflict policies, cancel never leaving a final file, path-escape refusal |
 | `SecurityTests` | ProxyCommand injection, hostile file names (traversal, bidi, control characters), profile import sanitising, update feed and signature checks, log redaction |
 | `UnitTests` | paths, listing parsers, ssh_config resolution, redaction, version comparison |
+| `FavoritesTests` | per-host favourites: add, remove, rename, reorder, limits, unsafe paths, export and import sanitising |
+| `RemoteBackupTests` | copying a host folder to the Bin before delete, size limit refusal, safe staging names |
+| `LocalSizerTests` | sizing an upload, with subfolders and top level only |
+| `KeyBindingTests` | shortcut parsing, display, and shortcuts.json problems |
+| `LoginApprovalTests` | a refused Touch ID stops the connection before anything is sent |
 
 ## Self-hosted updates
 

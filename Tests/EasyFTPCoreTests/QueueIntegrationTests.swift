@@ -76,6 +76,35 @@ final class QueueIntegrationTests: XCTestCase {
         return out
     }
 
+    /// "Top level only": the folder and its own files go up; subfolders are left out entirely.
+    func testUploadTopLevelOnlySkipsSubfolders() async throws {
+        let profile = sftpProfile()
+        let q = TransferQueue(persist: false)
+        let prompter = ScriptedPrompter()
+        await q.configure(prompter: prompter, resolver: ScriptedResolver(.skip)) { _ in }
+        let tree = try makeTree()
+        let remoteDir = "/home/tester/upload/top-\(UUID().uuidString.prefix(6))"
+        let conn = RemoteConnection(target: try ConnectionTarget.from(profile))
+        try await conn.connect(prompter: prompter)
+        defer { conn.close() }
+        try await conn.run { b, _ in try b.mkdir(remoteDir) }
+
+        await q.enqueueUpload(profile: profile, localPaths: [tree.path], remoteDir: remoteDir, includeSubfolders: false)
+        let jobs = try await waitIdle(q)
+        XCTAssertTrue(jobs.allSatisfy { $0.state == .completed }, "\(jobs.map { "\($0.name):\($0.state)" })")
+        let names = try await conn.run { b, c in try b.list(RemotePath.join(remoteDir, "tree ü"), cancel: c) }.map(\.name).sorted()
+        XCTAssertEqual(names, ["big.bin", "empty.txt"])
+
+        try await conn.run { b, c in
+            let e = try b.stat(remoteDir)
+            func rm(_ e: DirectoryEntry) throws {
+                if e.kind == .directory { for x in try b.list(e.path, cancel: c) { try rm(x) } }
+                try b.remove(e.path, isDirectory: e.kind == .directory)
+            }
+            try rm(e)
+        }
+    }
+
     func roundTripFolder(_ profile: HostProfile, remoteBase: String) async throws {
         let q = TransferQueue(persist: false)
         let prompter = ScriptedPrompter()

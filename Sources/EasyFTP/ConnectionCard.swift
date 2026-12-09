@@ -213,18 +213,18 @@ struct ProfileTile: View {
         .buttonStyle(.plain)
         .onHover { hover = $0 }
         .contextMenu {
-            Button("Connect") { app.connectConfirmed(profile, in: ws) }
-            Button("Connect in New Tab") { if app.confirmProduction(profile) { app.newTab(profile: profile) } }
-            Button("Edit…") { app.editingIsNew = false; app.editingProfile = profile }
-            Button("Duplicate") { var c = profile; c.id = UUID(); c.label += " copy"; c.lastUsed = nil; app.save(c) }
+            Button { app.connectConfirmed(profile, in: ws) } label: { Label("Connect", systemImage: "bolt.horizontal") }
+            Button { if app.confirmProduction(profile) { app.newTab(profile: profile) } } label: { Label("Connect in New Tab", systemImage: "plus.square.on.square") }
+            Button { app.editingIsNew = false; app.editingProfile = profile } label: { Label("Edit…", systemImage: "pencil") }
+            Button { var c = profile; c.id = UUID(); c.label += " copy"; c.lastUsed = nil; app.save(c) } label: { Label("Duplicate", systemImage: "plus.square.on.square") }
             Divider()
-            Button("Delete…", role: .destructive) {
+            Button(role: .destructive) {
                 let a = NSAlert()
                 a.messageText = "Delete “\(profile.displayName)”?"
                 a.informativeText = "Its saved password or passphrase is removed from your Keychain too. Files on the host are not touched."
                 a.addButton(withTitle: "Delete"); a.addButton(withTitle: "Cancel")
                 if a.runModal() == .alertFirstButtonReturn { app.delete(profile) }
-            }
+            } label: { Label("Delete…", systemImage: "trash") }
         }
         .accessibilityAddTraits(isChosen ? .isSelected : [])
         .accessibilityHint("Click to choose, double-click to connect")

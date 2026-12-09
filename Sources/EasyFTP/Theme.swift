@@ -185,6 +185,61 @@ struct HouseButtonStyle: ButtonStyle {
     }
 }
 
+/// Square icon buttons for the path bar (back, forward, up, refresh, star): full-strength
+/// symbols on a visible chip, so they never read as faint text. Disabled stays legible at 45%.
+struct NavIconButtonStyle: ButtonStyle {
+    @Environment(\.isEnabled) private var enabled
+
+    func makeBody(configuration: Configuration) -> some View {
+        NavBody(configuration: configuration, enabled: enabled)
+    }
+
+    private struct NavBody: View {
+        let configuration: ButtonStyleConfiguration
+        let enabled: Bool
+        @State private var hover = false
+
+        var body: some View {
+            configuration.label
+                .font(.system(size: 13, weight: .semibold))
+                .foregroundStyle(Color.primary)
+                .frame(width: 26, height: 24)
+                .background(
+                    RoundedRectangle(cornerRadius: 6, style: .continuous)
+                        .fill(Color.primary.opacity(configuration.isPressed ? 0.16 : hover ? 0.11 : 0.06))
+                )
+                .overlay(
+                    RoundedRectangle(cornerRadius: 6, style: .continuous)
+                        .strokeBorder(Color.primary.opacity(0.14), lineWidth: 0.5)
+                )
+                .opacity(enabled ? 1 : 0.45)
+                .contentShape(RoundedRectangle(cornerRadius: 6))
+                .onHover { hover = $0 && enabled }
+                .animation(.easeOut(duration: 0.1), value: hover)
+        }
+    }
+}
+
+/// The same chip behind a menu label (view mode, more), since menus ignore button styles.
+struct NavChip: ViewModifier {
+    func body(content: Content) -> some View {
+        content
+            .foregroundStyle(Color.primary)
+            .padding(.horizontal, 4)
+            .frame(height: 24)
+            .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(Color.primary.opacity(0.06)))
+            .overlay(RoundedRectangle(cornerRadius: 6, style: .continuous).strokeBorder(Color.primary.opacity(0.14), lineWidth: 0.5))
+    }
+}
+
+extension View {
+    func navChip() -> some View { modifier(NavChip()) }
+}
+
+extension ButtonStyle where Self == NavIconButtonStyle {
+    static var navIcon: NavIconButtonStyle { NavIconButtonStyle() }
+}
+
 extension ButtonStyle where Self == HouseButtonStyle {
     static var house: HouseButtonStyle { HouseButtonStyle() }
     static var housePrimary: HouseButtonStyle { HouseButtonStyle(prominent: true) }

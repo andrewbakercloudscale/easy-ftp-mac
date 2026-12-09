@@ -26,6 +26,8 @@ public enum FTPError: Error, Sendable, Equatable {
     case unsupported(String)
     case invalidPath(String)
     case cancelled
+    /// "Require Touch ID to connect" is on and Touch ID was not confirmed.
+    case loginNotApproved
     case protocolError(code: Int, message: String)
     case local(String)
     case verificationFailed(String)
@@ -66,6 +68,7 @@ public enum FTPError: Error, Sendable, Equatable {
         case .unsupported: return "Not supported"
         case .invalidPath: return "Invalid name or path"
         case .cancelled: return "Cancelled"
+        case .loginNotApproved: return "Touch ID not confirmed"
         case .protocolError: return "Server error"
         case .local: return "Local file error"
         case .verificationFailed: return "Verification failed"
@@ -85,6 +88,7 @@ public enum FTPError: Error, Sendable, Equatable {
             return "\(k.endpoint) now offers \(k.keyType) \(k.fingerprint). The trusted key was \(old)."
         case .passphraseRequired(let p): return "The key \((p as NSString).lastPathComponent) is protected by a passphrase."
         case .cancelled: return "Stopped by you."
+        case .loginNotApproved: return "Connecting needs Touch ID, and it was not confirmed. Nothing was sent to the server."
         case .protocolError(let c, let m): return "\(m) (code \(c))"
         }
     }
@@ -99,6 +103,7 @@ public enum FTPError: Error, Sendable, Equatable {
         case .permissionDenied: return "Your account cannot do this here. Choose another folder or ask the server's administrator."
         case .diskFull: return "Free some space, then retry."
         case .unsupported: return "This protocol or server cannot do that. Easy FTP does not switch protocols behind your back."
+        case .loginNotApproved: return "Try again and confirm with Touch ID. To stop asking, turn it off in Settings → Security (that needs Touch ID too)."
         default: return nil
         }
     }

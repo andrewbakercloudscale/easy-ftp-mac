@@ -112,13 +112,13 @@ struct JobRow: View {
         }
         .padding(.vertical, 3)
         .contextMenu {
-            Button("Copy Source Path") { copyToPasteboard(job.sourcePath) }
-            Button("Copy Destination Path") { copyToPasteboard(job.destinationPath) }
+            Button { copyToPasteboard(job.sourcePath) } label: { Label("Copy Source Path", systemImage: "doc.on.doc") }
+            Button { copyToPasteboard(job.destinationPath) } label: { Label("Copy Destination Path", systemImage: "doc.on.doc.fill") }
             if job.direction == .download && job.state == .completed {
-                Button("Reveal in Finder") { NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: job.localPath)]) }
+                Button { NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: job.localPath)]) } label: { Label("Reveal in Finder", systemImage: "magnifyingglass") }
             }
             Divider()
-            Button("Remove from List") { Task { await TransferQueue.shared.remove(job.id) } }.disabled(!job.state.isTerminal)
+            Button { Task { await TransferQueue.shared.remove(job.id) } } label: { Label("Remove from List", systemImage: "minus.circle") }.disabled(!job.state.isTerminal)
         }
         .accessibilityElement(children: .combine)
         .accessibilityLabel("\(job.direction.verb) \(job.name), \(job.state.label)\(job.fraction.map { ", \(Int($0 * 100)) percent" } ?? "")")
@@ -147,11 +147,11 @@ struct JobRow: View {
 
     @ViewBuilder private var controls: some View {
         if !job.state.isTerminal {
-            Button { Task { await TransferQueue.shared.cancel(job.id) } } label: { Image(systemName: "xmark.circle") }
-                .buttonStyle(.borderless).help("Cancel").accessibilityLabel("Cancel \(job.name)")
+            Button { Task { await TransferQueue.shared.cancel(job.id) } } label: { Image(systemName: "xmark") }
+                .buttonStyle(.navIcon).help("Cancel").accessibilityLabel("Cancel \(job.name)")
         } else if job.state != .completed && job.state != .skipped {
-            Button { Task { await TransferQueue.shared.retry(job.id) } } label: { Image(systemName: "arrow.clockwise.circle") }
-                .buttonStyle(.borderless).help(job.partialPath != nil ? "Retry (resumes if the source is unchanged)" : "Retry").accessibilityLabel("Retry \(job.name)")
+            Button { Task { await TransferQueue.shared.retry(job.id) } } label: { Image(systemName: "arrow.clockwise") }
+                .buttonStyle(.navIcon).help(job.partialPath != nil ? "Retry (resumes if the source is unchanged)" : "Retry").accessibilityLabel("Retry \(job.name)")
         }
     }
 }

@@ -64,6 +64,89 @@ public enum WorkspaceColor: String, Codable, Sendable, CaseIterable, Identifiabl
 
 /// A saved host. Secrets are never stored here: passwords and passphrases live in the
 /// Keychain, keyed by the profile's id, and key files are referenced by path only.
+/// A folder bookmarked in one session (host profile), shown in that pane's favourites bar.
+public struct FavoriteFolder: Codable, Sendable, Hashable, Identifiable {
+    public enum Side: String, Codable, Sendable { case local, remote }
+    public var id: UUID
+    public var side: Side
+    public var path: String
+    public var name: String
+
+    public init(id: UUID = UUID(), side: Side, path: String, name: String? = nil) {
+        self.id = id
+        self.side = side
+        self.path = path
+        self.name = name ?? FavoriteFolder.defaultName(for: path)
+    }
+
+    public static func defaultName(for path: String) -> String {
+        let n = (path as NSString).lastPathComponent
+        return n.isEmpty || n == "/" ? "/" : n
+    }
+}
+
+extension HostProfile {
+    /// The most favourites one session keeps, per side.
+    public static let maxFavoritesPerSide = 50
+
+    public func favorites(on side: FavoriteFolder.Side) -> [FavoriteFolder] {
+        (favorites ?? []).filter { $0.side == side }
+    }
+
+    public func isFavorite(_ path: String, on side: FavoriteFolder.Side) -> Bool {
+        (favorites ?? []).contains { $0.side == side && $0.path == path }
+    }
+
+    /// Adds the folder, or removes it when it is already a favourite. Returns true when it was added.
+    /// Unsafe remote paths and anything past the per-side limit are refused (returns false, unchanged).
+    @discardableResult
+    public mutating func toggleFavorite(_ path: String, on side: FavoriteFolder.Side) -> Bool {
+        var list = favorites ?? []
+        if let i = list.firstIndex(where: { $0.side == side && $0.path == path }) {
+            list.remove(at: i)
+            favorites = list
+            return false
+        }
+        guard !path.isEmpty, FavoriteFolder.isAcceptable(path, side: side),
+              favorites(on: side).count < Self.maxFavoritesPerSide else { return false }
+        list.append(FavoriteFolder(side: side, path: path))
+        favorites = list
+        return true
+    }
+
+    public mutating func renameFavorite(_ id: UUID, to name: String) {
+        let t = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !t.isEmpty, !RemotePath.hasControlBreak(t), var list = favorites,
+              let i = list.firstIndex(where: { $0.id == id }) else { return }
+        list[i].name = String(t.prefix(60))
+        favorites = list
+    }
+
+    public mutating func removeFavorite(_ id: UUID) {
+        favorites?.removeAll { $0.id == id }
+    }
+
+    /// Moves a favourite one place left (-1) or right (+1) among those on its side.
+    public mutating func moveFavorite(_ id: UUID, by offset: Int) {
+        guard var list = favorites, let i = list.firstIndex(where: { $0.id == id }) else { return }
+        let side = list[i].side
+        let sameSide = list.indices.filter { list[$0].side == side }
+        guard let pos = sameSide.firstIndex(of: i) else { return }
+        let target = pos + offset
+        guard sameSide.indices.contains(target) else { return }
+        list.swapAt(i, sameSide[target])
+        favorites = list
+    }
+}
+
+extension FavoriteFolder {
+    /// Absolute, no control characters; remote paths must also pass the usual path safety rules.
+    public static func isAcceptable(_ path: String, side: Side) -> Bool {
+        guard path.hasPrefix("/"), !RemotePath.hasControlBreak(path), path.utf8.count <= 4096 else { return false }
+        return side == .local || RemotePath.isSafePath(path)
+    }
+}
+
 public struct HostProfile: Codable, Sendable, Identifiable, Hashable {
     public var id: UUID
     public var label: String
@@ -94,6 +177,9 @@ public struct HostProfile: Codable, Sendable, Identifiable, Hashable {
     public var notes: String
     public var lastUsed: Date?
     public var created: Date
+    /// Bookmarked folders for this session, on either side, in the order the user keeps them.
+    /// Optional so profiles saved before favourites existed still load.
+    public var favorites: [FavoriteFolder]?
 
     public init(id: UUID = UUID(), label: String = "", host: String = "", port: Int? = nil, username: String = "",
                 protocolKind: ProtocolKind = .sftp, auth: AuthMethod = .password, keyPath: String? = nil,

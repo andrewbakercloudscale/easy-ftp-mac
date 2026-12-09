@@ -145,7 +145,6 @@ struct LogView: View {
 struct LogRow: View {
     let entry: LogEntry
     var striped = false
-    @State private var expanded = false
 
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: 10) {
@@ -173,8 +172,6 @@ struct LogRow: View {
                 if !entry.fields.isEmpty {
                     Text(fieldsText)
                         .font(.system(size: 11, design: .monospaced))
-                        .lineLimit(expanded ? nil : 2)
-                        .truncationMode(.tail)
                         .fixedSize(horizontal: false, vertical: true)
                 }
             }
@@ -185,11 +182,8 @@ struct LogRow: View {
         .padding(.vertical, 5)
         .background(rowBackground)
         .contentShape(Rectangle())
-        .onTapGesture(count: 2) { expanded.toggle() }
-        .help(expanded ? "Double-click to collapse" : "Double-click to show every field in full")
         .contextMenu {
-            Button("Copy Entry") { copyToPasteboard(entry.line) }
-            Button(expanded ? "Collapse" : "Expand") { expanded.toggle() }
+            Button { copyToPasteboard(entry.line) } label: { Label("Copy Entry", systemImage: "doc.on.doc") }
         }
     }
 

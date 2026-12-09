@@ -8,6 +8,13 @@ public protocol ConnectionPrompter: AnyObject, Sendable {
     /// A password the Keychain does not have (or that the server just refused).
     func askPassword(label: String, user: String, endpoint: String, retry: Bool) async -> SecretAnswer?
     func askPassphrase(keyPath: String, retry: Bool) async -> SecretAnswer?
+    /// Called before anything is sent to a server. The app asks for Touch ID here when the user
+    /// has turned on "Require Touch ID to connect". Return false to stop the connection.
+    func approveLogin(label: String, endpoint: String) async -> Bool
+}
+
+public extension ConnectionPrompter {
+    func approveLogin(label: String, endpoint: String) async -> Bool { true }
 }
 
 public struct SecretAnswer: Sendable {
@@ -90,6 +97,10 @@ public final class RemoteConnection: @unchecked Sendable {
         let started = Date()
         Log.shared.info("connect", "Connecting", ["profile": .sensitive(t.label), "endpoint": .sensitive(t.endpoint),
                                                    "protocol": .plain(t.protocolKind.rawValue), "proxy": .plain(t.proxyCommand == nil ? "no" : "yes")])
+        if let prompter, !(await prompter.approveLogin(label: t.label, endpoint: t.endpoint)) {
+            Log.shared.notice("connect", "Sign-in not approved with Touch ID; nothing was sent", ["profile": .sensitive(t.label)])
+            throw FTPError.loginNotApproved
+        }
         do {
             let key = try await run(cancelToken) { b, c in try b.open(cancel: c) }
             hostKey = key

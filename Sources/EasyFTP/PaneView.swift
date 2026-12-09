@@ -29,6 +29,10 @@ struct PaneView: View {
     @State private var dropTargeted = false
     @State private var width: CGFloat = 600
     @State private var columnCache: [String: [DirectoryEntry]] = [:]
+    @State private var renamingFavorite: FavoriteFolder?
+    @State private var hoveredFavorite: UUID?
+    @State private var hoverShown = false
+    @AppStorage(Pref.doubleClickTransfers) private var doubleClickTransfers = false
     @FocusState private var gridFocused: Bool
 
     struct NameSheet: Identifiable {
@@ -51,6 +55,10 @@ struct PaneView: View {
             } else {
                 navBar
                 Divider()
+                if !favorites.isEmpty {
+                    favoritesBar
+                    Divider()
+                }
                 if isRemote && !ws.capabilities.contains(.list) {
                     ManualPathView(ws: ws)
                 } else {
@@ -78,6 +86,33 @@ struct PaneView: View {
         .onReceive(NotificationCenter.default.publisher(for: .focusPath)) { n in
             if (n.object as? UUID) == ws.id && ws.focused == pane.side { pathFocused = true }
         }
+        .onReceive(NotificationCenter.default.publisher(for: .deleteSelection)) { n in
+            if (n.object as? UUID) == ws.id && ws.focused == pane.side && !pathFocused { delete(pane.selectedEntries) }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .paneCommand)) { n in
+            guard (n.object as? UUID) == ws.id, ws.focused == pane.side, let cmd = n.userInfo?["command"] as? String else { return }
+            switch cmd {
+            case "newFolder":
+                if !(isRemote && !ws.capabilities.contains(.mkdir)) && !(isRemote && !ws.state.isConnected) {
+                    nameSheet = NameSheet(mode: .newFolder, text: "untitled folder")
+                }
+            case "rename":
+                let sel = pane.selectedEntries
+                if sel.count == 1, let e = sel.first, !(isRemote && !ws.capabilities.contains(.rename)) {
+                    nameSheet = NameSheet(mode: .rename(e), text: e.name)
+                }
+            default: break
+            }
+        }
+        .sheet(item: $renamingFavorite) { f in
+            NameEntrySheet(title: "Rename Favourite", actionTitle: "Rename",
+                           location: f.path, text: f.name) { name in
+                renamingFavorite = nil
+                guard let name, let id = ws.profile?.id else { return }
+                app.updateFavorites(of: id) { $0.renameFavorite(f.id, to: name) }
+            }
+            .buttonStyle(.house)
+        }
         .accessibilityElement(children: .contain)
         .accessibilityLabel(isRemote ? "Host files" : "Mac files")
     }
@@ -97,7 +132,10 @@ struct PaneView: View {
                 ProtocolPill(text: ws.connection?.protocolDescription.isEmpty == false ? ws.connection!.protocolDescription : p.protocolKind.name)
                 if p.protocolKind == .ftp { UnencryptedBadge() }
             } else if !isRemote {
-                Text(Host.current().localizedName ?? "This Mac").font(.system(size: 12, weight: .semibold)).lineLimit(1).foregroundStyle(.secondary)
+                // "This Mac", not the computer's network name: screenshots and screen shares
+                // should not show it. The name is one hover away.
+                Text("This Mac").font(.system(size: 12, weight: .semibold)).lineLimit(1).foregroundStyle(.secondary)
+                    .help(Host.current().localizedName ?? "")
             }
             Spacer(minLength: 4)
             if isRemote && ws.state.isConnected {
@@ -105,12 +143,13 @@ struct PaneView: View {
                     Toggle(isOn: Binding(get: { ws.linkedNavigation }, set: { ws.linkedNavigation = $0; if $0 { ws.resetLinkBase() } })) {
                         Image(systemName: "link")
                     }
-                    .toggleStyle(.button).buttonStyle(.borderless)
+                    .toggleStyle(.button).buttonStyle(.navIcon)
+                    .foregroundStyle(ws.linkedNavigation ? tint : Color.primary)
                     .help("Linked navigation: opening a sub-folder on one side opens the same relative folder on the other (from Easy FTP 1).")
                     .accessibilityLabel("Linked navigation")
                 }
                 Button { ws.disconnect() } label: { Image(systemName: "eject") }
-                    .buttonStyle(.borderless).help("Disconnect").accessibilityLabel("Disconnect")
+                    .buttonStyle(.navIcon).help("Disconnect").accessibilityLabel("Disconnect")
             }
         }
         .padding(.horizontal, 10)
@@ -129,8 +168,7 @@ struct PaneView: View {
                 Button { pane.goUp() } label: { Image(systemName: "arrow.up") }.help("Enclosing folder").accessibilityLabel("Up one folder")
                 Button { pane.reload() } label: { Image(systemName: "arrow.clockwise") }.help("Refresh (⌘R)").accessibilityLabel("Refresh")
             }
-            .buttonStyle(.borderless)
-            .frame(width: 22)
+            .buttonStyle(.navIcon)
 
             TextField("Path", text: $pathText)
                 .textFieldStyle(.house)
@@ -138,6 +176,16 @@ struct PaneView: View {
                 .focused($pathFocused)
                 .onSubmit { navigateTyped() }
                 .accessibilityLabel(isRemote ? "Host path" : "Mac path")
+            if ws.profile != nil {
+                Button { app.toggleFavorite(in: ws, side: pane.side) } label: {
+                    Image(systemName: isFavorite ? "star.fill" : "star")
+                        .foregroundStyle(isFavorite ? Color.yellow : Color.primary)
+                }
+                .buttonStyle(.navIcon)
+                .help(isFavorite ? "Remove this folder from \(ws.profile?.displayName ?? "this host")'s favourites (⌘D)"
+                                 : "Add this folder to \(ws.profile?.displayName ?? "this host")'s favourites (⌘D)")
+                .accessibilityLabel(isFavorite ? "Remove from favourites" : "Add to favourites")
+            }
             if !compact {
                 TextField("Filter", text: $pane.filter)
                     .textFieldStyle(.house)
@@ -146,21 +194,120 @@ struct PaneView: View {
             }
             viewModeMenu
             Menu {
-                Button("New Folder…") { nameSheet = NameSheet(mode: .newFolder, text: "untitled folder") }
+                Button { nameSheet = NameSheet(mode: .newFolder, text: "untitled folder") } label: { Label("New Folder…", systemImage: "folder.badge.plus") }
                     .disabled(isRemote && !ws.capabilities.contains(.mkdir))
+                if ws.profile != nil {
+                    Button { app.toggleFavorite(in: ws, side: pane.side) } label: {
+                        Label(isFavorite ? "Remove from Favourites" : "Add to Favourites", systemImage: isFavorite ? "star.slash" : "star")
+                    }
+                }
                 Divider()
-                Toggle("Show Hidden Files", isOn: $pane.showHidden)
-                Toggle("Folders First", isOn: $pane.foldersFirst)
+                Toggle(isOn: $pane.showHidden) { Label("Show Hidden Files", systemImage: "eye") }
+                Toggle(isOn: $pane.foldersFirst) { Label("Folders First", systemImage: "folder") }
+                Toggle(isOn: $doubleClickTransfers) {
+                    Label(isRemote ? "Double-Click Downloads Files" : "Double-Click Uploads Files", systemImage: "cursorarrow.click.2")
+                }
                 Divider()
-                if !isRemote { Button("Choose Folder…") { chooseFolder() } }
-                if !isRemote { Button("Go Home") { pane.go(NSHomeDirectory()) } }
-                if isRemote, let c = ws.connection { Button("Go to Home Folder") { pane.go(c.homePath) } }
-                Button("Copy Folder Path") { copyToPasteboard(pane.path) }
-            } label: { Image(systemName: "ellipsis.circle") }
-                .menuStyle(.borderlessButton).frame(width: 28).accessibilityLabel("More")
+                if !isRemote { Button { chooseFolder() } label: { Label("Choose Folder…", systemImage: "folder.badge.questionmark") } }
+                if !isRemote { Button { pane.go(NSHomeDirectory()) } label: { Label("Go Home", systemImage: "house") } }
+                if isRemote, let c = ws.connection { Button { pane.go(c.homePath) } label: { Label("Go to Home Folder", systemImage: "house") } }
+                Button { copyToPasteboard(pane.path) } label: { Label("Copy Folder Path", systemImage: "doc.on.doc") }
+            } label: { menuLabel("ellipsis.circle") }
+                .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize().navChip().accessibilityLabel("More")
         }
         .padding(.horizontal, 8)
         .padding(.vertical, 5)
+    }
+
+    // MARK: favourites (per session, like a browser's bookmarks bar)
+
+    private var favSide: FavoriteFolder.Side { isRemote ? .remote : .local }
+    private var favorites: [FavoriteFolder] { ws.profile?.favorites(on: favSide) ?? [] }
+    private var isFavorite: Bool { ws.profile?.isFavorite(pane.path, on: favSide) ?? false }
+
+    private var favoritesBar: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 6) {
+                Image(systemName: "star.fill").font(.system(size: 10)).foregroundStyle(.yellow)
+                    .accessibilityHidden(true)
+                ForEach(Array(favorites.enumerated()), id: \.element.id) { i, f in
+                    favoriteChip(f, index: i)
+                }
+            }
+            .padding(.horizontal, 10)
+            .padding(.vertical, 5)
+        }
+        .background(Color.secondary.opacity(0.05))
+        // Hovering a favourite shows its full path after a short pause, like a browser bookmark.
+        .task(id: hoveredFavorite) {
+            hoverShown = false
+            guard hoveredFavorite != nil else { return }
+            try? await Task.sleep(for: .milliseconds(450))
+            if !Task.isCancelled { hoverShown = true }
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("Favourite folders")
+    }
+
+    private func favoriteChip(_ f: FavoriteFolder, index: Int) -> some View {
+        let current = f.path == pane.path
+        return Button { pane.go(f.path) } label: {
+            HStack(spacing: 4) {
+                Image(systemName: f.path == "/" ? "externaldrive" : "folder.fill")
+                    .font(.system(size: 10))
+                Text(f.name).font(.system(size: 11 * fontScale, weight: current ? .semibold : .regular))
+                    .fixedSize()
+            }
+            .foregroundStyle(current ? Color.white : Color.primary)
+            .padding(.horizontal, 8)
+            .padding(.vertical, 3)
+            .background(Capsule().fill(current ? tint : Color(nsColor: .controlBackgroundColor)))
+            .overlay(Capsule().strokeBorder(current ? Color.clear : Color.secondary.opacity(0.3), lineWidth: 0.5))
+            .contentShape(Capsule())
+            .help(f.path)
+        }
+        .buttonStyle(.plain)
+        .onHover { inside in hoveredFavorite = inside ? f.id : (hoveredFavorite == f.id ? nil : hoveredFavorite) }
+        .popover(isPresented: Binding(get: { hoveredFavorite == f.id && hoverShown },
+                                      set: { if !$0 { hoverShown = false } }), arrowEdge: .bottom) {
+            Text(f.path)
+                .font(.system(size: 11, design: .monospaced))
+                .textSelection(.enabled)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: 420, alignment: .leading)
+                .padding(8)
+        }
+        .contextMenu {
+            Button { pane.go(f.path) } label: { Label("Open", systemImage: "folder") }
+            Button { renamingFavorite = f } label: { Label("Rename…", systemImage: "pencil") }
+            Divider()
+            Button { moveFavorite(f, by: -1) } label: { Label("Move Left", systemImage: "arrow.left") }
+                .disabled(index == 0)
+            Button { moveFavorite(f, by: 1) } label: { Label("Move Right", systemImage: "arrow.right") }
+                .disabled(index == favorites.count - 1)
+            Divider()
+            Button { copyToPasteboard(f.path) } label: { Label("Copy Path", systemImage: "doc.on.doc") }
+            Button(role: .destructive) {
+                if let id = ws.profile?.id { app.updateFavorites(of: id) { $0.removeFavorite(f.id) } }
+            } label: { Label("Remove from Favourites", systemImage: "star.slash") }
+        }
+        .accessibilityLabel("Favourite \(f.name)\(current ? ", current folder" : "")")
+    }
+
+    private func moveFavorite(_ f: FavoriteFolder, by offset: Int) {
+        guard let id = ws.profile?.id else { return }
+        app.updateFavorites(of: id) { $0.moveFavorite(f.id, by: offset) }
+    }
+
+    /// A menu's icon plus its chevron, drawn by SwiftUI at full strength (system menu labels are dimmed).
+    private func menuLabel(_ symbol: String) -> some View {
+        HStack(spacing: 3) {
+            Image(systemName: symbol).font(.system(size: 13, weight: .semibold))
+            Image(systemName: "chevron.down").font(.system(size: 8, weight: .bold))
+        }
+        .foregroundStyle(Color.primary)
+        .padding(.horizontal, 3)
+        .contentShape(Rectangle())
     }
 
     private var viewModeMenu: some View {
@@ -171,10 +318,11 @@ struct PaneView: View {
             .pickerStyle(.inline)
             .labelsHidden()
         } label: {
-            Image(systemName: pane.viewMode.symbol)
+            menuLabel(pane.viewMode.symbol)
         }
-        .menuStyle(.borderlessButton)
+        .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden)
         .fixedSize()
+        .navChip()
         .help("View this folder as icons, a list, columns or a gallery (⌃⌘1–4)")
         .accessibilityLabel("View mode")
     }
@@ -371,8 +519,20 @@ struct PaneView: View {
 
     private func open(_ ids: Set<String>) {
         let items = pane.displayed.filter { ids.contains($0.id) }
-        // A double-click never starts a transfer: with several items selected it would copy them
-        // to the other side with no chance to check where. Transfers are an explicit action.
+        // By default a double-click never starts a transfer. With the "Double-click uploads /
+        // downloads" option on, double-clicking files copies them to the folder open on the
+        // other side; folders still open, so browsing works the same.
+        if doubleClickTransfers {
+            let files = items.filter { !($0.isDirectory || $0.targetIsDirectory) }
+            if !files.isEmpty && files.count == items.count {
+                guard ws.state.isConnected else {
+                    app.show(.info, "Not connected", "Connect to a host to \(isRemote ? "download" : "upload") by double-click.")
+                    return
+                }
+                if isRemote { app.download(ws, entries: files) } else { app.upload(ws, paths: files.map(\.path)) }
+                return
+            }
+        }
         guard items.count == 1, let e = items.first else {
             if !items.isEmpty && !isRemote { quickLook() }
             return
@@ -432,19 +592,17 @@ struct PaneView: View {
             a.informativeText = "Host: \(p.displayName) (\(c.target.endpoint))\n" + items.prefix(8).map { "• " + $0.path }.joined(separator: "\n")
                 + (items.count > 8 ? "\n…and \(items.count - 8) more" : "")
                 + (folders > 0 ? "\n\nFolders are deleted with everything inside them." : "")
-                + "\n\nThis cannot be undone; there is no Trash on the server."
+                + "\n\nThe server has no Bin. Keep the box below ticked to copy everything to this Mac's Bin first."
             a.addButton(withTitle: "Delete")
             a.addButton(withTitle: "Cancel")
             a.buttons.first?.hasDestructiveAction = true
+            let backup = NSButton(checkboxWithTitle: "Download a copy to the Bin first", target: nil, action: nil)
+            backup.state = UserDefaults.standard.bool(forKey: Pref.remoteDeleteToBin) ? .on : .off
+            a.accessoryView = backup
             // Always confirmed on the host, whatever the preference: there is no Trash there.
             guard a.runModal() == .alertFirstButtonReturn else { return }
-            Task {
-                do {
-                    try await c.run { b, tok in for e in items { try RemoteOps.delete(e, backend: b, cancel: tok, depth: 0) } }
-                    Log.shared.notice("browse", "Deleted on host", ["count": .plain(String(items.count)), "host": .sensitive(p.displayName)])
-                } catch { app.report(error, "Delete failed") }
-                pane.reload()
-            }
+            let keepCopy = backup.state == .on
+            Task { await deleteRemote(items, connection: c, profile: p, keepCopy: keepCopy) }
         } else {
             if confirmDelete {
                 let a = NSAlert()
@@ -473,35 +631,112 @@ struct PaneView: View {
     private func contextMenu(_ ids: Set<String>) -> some View {
         let items = pane.displayed.filter { ids.contains($0.id) }
         if items.isEmpty {
-            Button("New Folder…") { nameSheet = NameSheet(mode: .newFolder, text: "untitled folder") }
+            Button { nameSheet = NameSheet(mode: .newFolder, text: "untitled folder") } label: { Label("New Folder…", systemImage: "folder.badge.plus") }
                 .disabled(isRemote && !ws.capabilities.contains(.mkdir))
-            Button("Refresh") { pane.reload() }
-            if isRemote { Button("Paste from Mac (Upload)") { pasteFromPasteboard() } }
+            Button { pane.reload() } label: { Label("Refresh", systemImage: "arrow.clockwise") }
+            if ws.profile != nil {
+                Button { app.toggleFavorite(in: ws, side: pane.side) } label: {
+                    Label(isFavorite ? "Remove Folder from Favourites" : "Add Folder to Favourites", systemImage: isFavorite ? "star.slash" : "star")
+                }
+            }
+            if isRemote { Button { pasteFromPasteboard() } label: { Label("Paste from Mac (Upload)", systemImage: "doc.on.clipboard") } }
         } else {
             if items.count == 1, let e = items.first, e.isDirectory || e.targetIsDirectory {
-                Button("Open") { pane.go(e.path) }
+                Button { pane.go(e.path) } label: { Label("Open", systemImage: "folder") }
+                if ws.profile != nil {
+                    let fav = ws.profile?.isFavorite(e.path, on: favSide) ?? false
+                    Button {
+                        if let id = ws.profile?.id {
+                            app.updateFavorites(of: id) { $0.toggleFavorite(e.path, on: favSide) }
+                        }
+                    } label: { Label(fav ? "Remove from Favourites" : "Add to Favourites", systemImage: fav ? "star.slash" : "star") }
+                }
             }
             if isRemote {
-                Button("Download to Mac  →  \((ws.local.path as NSString).lastPathComponent)") { app.download(ws, entries: items) }
-                    .disabled(!ws.state.isConnected)
-                if items.count == 1, let e = items.first, !e.isDirectory { Button("Preview (read-only copy)") { preview(e) } }
+                Button { app.download(ws, entries: items) } label: {
+                    Label("Download to Mac  →  \((ws.local.path as NSString).lastPathComponent)", systemImage: "arrow.down.circle")
+                }
+                .disabled(!ws.state.isConnected)
+                if items.count == 1, let e = items.first, !e.isDirectory {
+                    Button { preview(e) } label: { Label("Preview (read-only copy)", systemImage: "eye") }
+                }
             } else {
-                Button("Upload to Host  →  \(RemotePath.name(ws.remote.path))") { app.upload(ws, paths: items.map(\.path)) }
-                    .disabled(!ws.state.isConnected)
-                Button("Quick Look") { quickLook() }
-                Button("Reveal in Finder") { NSWorkspace.shared.activateFileViewerSelecting(items.map { URL(fileURLWithPath: $0.path) }) }
+                Button { app.upload(ws, paths: items.map(\.path)) } label: {
+                    Label("Upload to Host  →  \(RemotePath.name(ws.remote.path))", systemImage: "arrow.up.circle")
+                }
+                .disabled(!ws.state.isConnected)
+                Button { quickLook() } label: { Label("Quick Look", systemImage: "eye") }
+                Button { NSWorkspace.shared.activateFileViewerSelecting(items.map { URL(fileURLWithPath: $0.path) }) } label: {
+                    Label("Reveal in Finder", systemImage: "magnifyingglass")
+                }
             }
             Divider()
             if items.count == 1, let e = items.first {
-                Button("Rename…") { nameSheet = NameSheet(mode: .rename(e), text: e.name) }
+                Button { nameSheet = NameSheet(mode: .rename(e), text: e.name) } label: { Label("Rename…", systemImage: "pencil") }
                     .disabled(isRemote && !ws.capabilities.contains(.rename))
             }
-            Button(isRemote ? "Delete…" : "Move to Trash") { delete(items) }
-                .disabled(isRemote && !ws.capabilities.contains(.remove))
+            Button(role: .destructive) { delete(items) } label: {
+                Label(isRemote ? "Delete…  (⌃⌫)" : "Move to Trash  (⌃⌫)", systemImage: "trash")
+            }
+            .disabled(isRemote && !ws.capabilities.contains(.remove))
             Divider()
-            Button("Copy Path\(items.count > 1 ? "s" : "")") { copyToPasteboard(items.map(\.path).joined(separator: "\n")) }
-            Button("Copy File Details (as Text)") { copyToPasteboard(details(items)) }
+            Button { copyToPasteboard(items.map(\.path).joined(separator: "\n")) } label: {
+                Label("Copy Path\(items.count > 1 ? "s" : "")", systemImage: "doc.on.doc")
+            }
+            Button { copyToPasteboard(details(items)) } label: { Label("Copy File Details (as Text)", systemImage: "list.bullet.rectangle") }
         }
+    }
+
+    /// Deletes on the host, first copying everything to the macOS Bin when asked. Nothing is
+    /// deleted unless the copy is complete; a copy over the size limit asks before going without.
+    private func deleteRemote(_ items: [DirectoryEntry], connection c: RemoteConnection, profile p: HostProfile, keepCopy: Bool) async {
+        var binURL: NSURL?
+        if keepCopy {
+            let limit = Int64(max(1, UserDefaults.standard.integer(forKey: Pref.remoteDeleteBackupMB))) * 1_000_000
+            app.show(.info, "Copying to the Bin before deleting…", "\(items.count) item\(items.count == 1 ? "" : "s") from \(p.displayName)", seconds: 60)
+            var staging: URL?
+            do {
+                let dir = try RemoteBackup.makeStagingFolder(host: p.displayName)
+                staging = dir
+                let summary = try await c.run { b, tok -> RemoteBackup.Summary in
+                    var s = RemoteBackup.Summary()
+                    for e in items { try RemoteBackup.copy(e, backend: b, cancel: tok, into: dir, maxBytes: limit, summary: &s) }
+                    return s
+                }
+                try FileManager.default.trashItem(at: dir, resultingItemURL: &binURL)
+                staging = nil
+                Log.shared.notice("browse", "Copied to the Bin before deleting",
+                                  ["files": .plain(String(summary.files)), "bytes": .plain(String(summary.bytes)),
+                                   "linksSkipped": .plain(String(summary.skippedLinks)), "host": .sensitive(p.displayName)])
+            } catch {
+                if let staging { try? FileManager.default.removeItem(at: staging) }
+                app.banner = nil
+                if case FTPError.unsupported(let why) = error.asFTPError, why.contains("larger than") {
+                    let a = NSAlert()
+                    a.alertStyle = .warning
+                    a.messageText = "Too large to copy to the Bin"
+                    a.informativeText = "\(why)\n\nDelete on \(p.displayName) without a copy? This cannot be undone."
+                    a.addButton(withTitle: "Delete Without Copy")
+                    a.addButton(withTitle: "Cancel")
+                    a.buttons.first?.hasDestructiveAction = true
+                    guard a.runModal() == .alertFirstButtonReturn else { return }
+                } else {
+                    app.report(error, "Nothing was deleted: the copy to the Bin failed")
+                    return
+                }
+            }
+        }
+        do {
+            try await c.run { b, tok in for e in items { try RemoteOps.delete(e, backend: b, cancel: tok, depth: 0) } }
+            Log.shared.notice("browse", "Deleted on host", ["count": .plain(String(items.count)), "host": .sensitive(p.displayName),
+                                                            "copyInBin": .plain(String(binURL != nil))])
+            if binURL != nil {
+                app.show(.success, "Deleted on \(p.displayName)", "A copy is in the Bin, in “\((binURL as URL?)?.lastPathComponent ?? "Deleted from \(p.displayName)")”.")
+            } else {
+                app.banner = nil
+            }
+        } catch { app.report(error, "Delete failed") }
+        pane.reload()
     }
 
     private func pasteFromPasteboard() {
@@ -600,7 +835,8 @@ extension PaneView {
                         EntryIcon(entry: e, isRemote: isRemote, size: iconSize)
                             .frame(width: iconSize + 12, height: iconSize + 8)
                             .background(RoundedRectangle(cornerRadius: 6).fill(pane.selection.contains(e.id) ? Color.primary.opacity(0.10) : .clear))
-                        Text(e.name)
+                        // Like Finder: long names wrap after - _ . rather than mid-word.
+                        Text(e.name.replacingOccurrences(of: "-", with: "-\u{200B}").replacingOccurrences(of: "_", with: "_\u{200B}"))
                             .font(.system(size: 11 * fontScale))
                             .lineLimit(2)
                             .truncationMode(.middle)
@@ -1046,4 +1282,8 @@ func copyToPasteboard(_ s: String) {
 
 extension Notification.Name {
     static let focusPath = Notification.Name("easyftp.focusPath")
+    /// Delete the focused pane's selection (⌃⌫); object is the workspace id.
+    static let deleteSelection = Notification.Name("easyftp.deleteSelection")
+    /// A pane action that needs the pane's own sheets (newFolder, rename); object is the workspace id.
+    static let paneCommand = Notification.Name("easyftp.paneCommand")
 }

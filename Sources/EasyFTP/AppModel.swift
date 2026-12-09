@@ -39,6 +39,10 @@ struct Banner: Identifiable, Equatable {
 final class UIPrompter: ConnectionPrompter, ConflictResolver, @unchecked Sendable {
     weak var app: AppModel?
 
+    func approveLogin(label: String, endpoint: String) async -> Bool {
+        await TouchIDGate.shared.approveLogin(label: label, endpoint: endpoint)
+    }
+
     func approveHostKey(_ key: HostKeyInfo, verdict: TrustStore.Verdict, label: String) async -> Bool {
         await withCheckedContinuation { cont in
             Task { @MainActor in
@@ -95,6 +99,7 @@ final class AppModel {
     var editingProfile: HostProfile?
     var editingIsNew = false
     var renamingTab: UUID?
+    var showingPermissions = false
     var updateStatus: Updater.Status?
     @ObservationIgnored private var updateTimer: Timer?
     @ObservationIgnored nonisolated(unsafe) static weak var current: AppModel?
@@ -113,6 +118,7 @@ final class AppModel {
         Task {
             await TransferQueue.shared.configure(prompter: p, resolver: p) { snap in
                 Task { @MainActor [weak self] in
+                    self?.refreshPanesAfter(snap.jobs)
                     self?.jobs = snap.jobs
                     self?.batches = snap.batches
                 }
@@ -122,6 +128,32 @@ final class AppModel {
         }
         restoreTabs()
         if workspaces.isEmpty { newTab() }
+    }
+
+    /// Reloads a pane whose folder just received a file, so finished transfers show up
+    /// without pressing Refresh.
+    private func refreshPanesAfter(_ new: [TransferJob]) {
+        let before = Dictionary(jobs.map { ($0.id, $0.state) }, uniquingKeysWith: { a, _ in a })
+        let landed = new.filter { $0.state == .completed && before[$0.id] != nil && before[$0.id] != .completed }
+        guard !landed.isEmpty else { return }
+        for ws in workspaces {
+            guard let pid = ws.profile?.id else { continue }
+            let mine = landed.filter { $0.profile.id == pid }
+            if mine.contains(where: { $0.direction == .upload && RemotePath.parent($0.remotePath) == ws.remote.path }) { scheduleReload(ws.remote) }
+            if mine.contains(where: { $0.direction == .download && ($0.localPath as NSString).deletingLastPathComponent == ws.local.path }) { scheduleReload(ws.local) }
+        }
+    }
+
+    @ObservationIgnored private var pendingReloads: Set<ObjectIdentifier> = []
+    private func scheduleReload(_ pane: PaneModel) {
+        let key = ObjectIdentifier(pane)
+        guard !pendingReloads.contains(key) else { return }
+        pendingReloads.insert(key)
+        Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(400)) // one reload for a burst of files
+            pendingReloads.remove(key)
+            pane.reload()
+        }
     }
 
     var selected: Workspace? { workspaces.first { $0.id == selectedID } ?? workspaces.first }
@@ -154,12 +186,70 @@ final class AppModel {
     func reloadProfiles() { profileList = profiles.all }
 
     func save(_ p: HostProfile) {
+        // The editor works on a copy made when it opened; favourites changed since then win.
+        var p = p
+        if let stored = profiles.profile(p.id) { p.favorites = stored.favorites }
         do {
             try profiles.upsert(p)
             reloadProfiles()
             Task { await ConnectionPool.shared.drain(p.id) }
             for ws in workspaces where ws.profile?.id == p.id && !ws.state.isConnected { ws.profile = p }
         } catch { report(error, "Could not save the profile") }
+    }
+
+    /// Changes a session's favourite folders. Unlike save(_:), this keeps open connections:
+    /// nothing about how to connect has changed.
+    func updateFavorites(of id: UUID, _ change: (inout HostProfile) -> Void) {
+        guard var p = profiles.profile(id) else { return }
+        change(&p)
+        do {
+            try profiles.upsert(p)
+            reloadProfiles()
+            for ws in workspaces where ws.profile?.id == id { ws.profile?.favorites = p.favorites }
+        } catch { report(error, "Could not save the favourite folders") }
+    }
+
+    /// Adds the focused pane's folder to this session's favourites, or removes it (⌘D).
+    func toggleFavorite(in ws: Workspace, side: Side) {
+        guard let id = ws.profile?.id else {
+            show(.info, "Favourites belong to a saved host", "Choose or connect to a saved host first; each one keeps its own favourite folders.")
+            return
+        }
+        let path = (side == .local ? ws.local : ws.remote).path
+        var added = false
+        var refused = false
+        updateFavorites(of: id) { p in
+            let fs: FavoriteFolder.Side = side == .local ? .local : .remote
+            let was = p.isFavorite(path, on: fs)
+            added = p.toggleFavorite(path, on: fs)
+            refused = !was && !added
+        }
+        if refused {
+            show(.warning, "Could not add that folder", "A session keeps up to \(HostProfile.maxFavoritesPerSide) favourites per side, and only plain absolute paths.")
+        } else {
+            Log.shared.info("favorites", added ? "Added favourite" : "Removed favourite", ["side": .plain(side.rawValue), "path": .sensitive(path)])
+        }
+    }
+
+    /// ⌃1–⌃9: open the focused pane's nth favourite in this session.
+    func openFavorite(_ n: Int, in ws: Workspace) {
+        let side: FavoriteFolder.Side = ws.focused == .local ? .local : .remote
+        let favs = ws.profile?.favorites(on: side) ?? []
+        guard n >= 1, n <= favs.count else { return }
+        if side == .remote && !ws.state.isConnected { return }
+        ws.focusedPane.go(favs[n - 1].path)
+    }
+
+    /// ⌥⌘C: the selected items' paths, or the folder's when nothing is selected.
+    func copyPaths(in ws: Workspace) {
+        let pane = ws.focusedPane
+        let paths = pane.selectedEntries.map(\.path)
+        copyToPasteboard(paths.isEmpty ? pane.path : paths.joined(separator: "\n"))
+    }
+
+    func goHome(in ws: Workspace) {
+        if ws.focused == .local { ws.local.go(NSHomeDirectory()) }
+        else if let c = ws.connection { ws.remote.go(c.homePath) }
     }
 
     func delete(_ p: HostProfile) {
@@ -336,8 +426,47 @@ final class AppModel {
             guard a.runModal() == .alertFirstButtonReturn else { return }
         }
         let policy = ConflictPolicy(rawValue: UserDefaults.standard.string(forKey: Pref.defaultConflict) ?? "ask") ?? .ask
-        Task { await TransferQueue.shared.enqueueUpload(profile: p, localPaths: sources, remoteDir: dest, policy: policy) }
-        queueOpen = true
+        // Size the whole thing first (off the main thread), then ask about subfolders and size.
+        Task {
+            if isFolder { show(.info, "Sizing the upload…", seconds: 30) }
+            let m = await Task.detached(priority: .userInitiated) { LocalSizer.measure(sources) }.value
+            if isFolder { banner = nil }
+            var withSubfolders = true
+            if m.subfolders > 0 {
+                guard let choice = askSubfolders(m, to: "\(p.displayName): \(dest)") else {
+                    Log.shared.info("transfer", "Upload cancelled at the subfolder question")
+                    return
+                }
+                withSubfolders = choice
+            }
+            let bytes = withSubfolders ? m.bytes : m.topLevelBytes
+            let files = withSubfolders ? m.files : m.topLevelFiles
+            guard confirmLarge(upload: true, bytes: bytes, files: files, unknownFolders: 0, where: "\(p.displayName): \(dest)", freeSpace: nil) else { return }
+            await TransferQueue.shared.enqueueUpload(profile: p, localPaths: sources, remoteDir: dest, policy: policy, includeSubfolders: withSubfolders)
+            queueOpen = true
+        }
+    }
+
+    /// For an upload that includes folders with folders inside: shows what each choice copies.
+    /// Returns true for the whole tree, false for top level only, nil to cancel.
+    func askSubfolders(_ m: LocalSizer.Measure, to dest: String) -> Bool? {
+        let a = NSAlert()
+        a.messageText = "Upload \(m.selectedFolders == 1 ? "this folder" : "\(m.selectedFolders) folders") with subfolders?"
+        let plus = m.truncated ? "+" : ""
+        a.informativeText = """
+        With subfolders: \(m.files)\(plus) files, \(ByteFormat.string(m.bytes))\(plus), in \(m.subfolders)\(plus) subfolder\(m.subfolders == 1 ? "" : "s").
+        Top level only: \(m.topLevelFiles) file\(m.topLevelFiles == 1 ? "" : "s"), \(ByteFormat.string(m.topLevelBytes)) (subfolders are left out).
+
+        To: \(dest)
+        """
+        a.addButton(withTitle: "Upload with Subfolders")
+        a.addButton(withTitle: "Top Level Only")
+        a.addButton(withTitle: "Cancel")
+        switch a.runModal() {
+        case .alertFirstButtonReturn: return true
+        case .alertSecondButtonReturn: return false
+        default: return nil
+        }
     }
 
     func download(_ ws: Workspace, entries: [DirectoryEntry]? = nil, to localDir: String? = nil) {
@@ -350,9 +479,41 @@ final class AppModel {
             show(.warning, "Folders cannot be copied from this server", "SCP-only servers allow single files in this version."); return
         }
         let dest = URL(fileURLWithPath: localDir ?? ws.local.path, isDirectory: true)
+        let files = list.filter { !$0.isDirectory }
+        let known = files.reduce(Int64(0)) { $0 + ($1.size ?? 0) }
+        let free = (try? dest.resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey]))?.volumeAvailableCapacityForImportantUsage
+        guard confirmLarge(upload: false, bytes: known, files: files.count, unknownFolders: list.count - files.count,
+                           where: dest.path, freeSpace: free) else { return }
         let policy = ConflictPolicy(rawValue: UserDefaults.standard.string(forKey: Pref.defaultConflict) ?? "ask") ?? .ask
         Task { await TransferQueue.shared.enqueueDownload(profile: p, entries: list, localDir: dest, policy: policy) }
         queueOpen = true
+    }
+
+    // MARK: large transfers
+
+    /// Asks before a transfer bigger than the "warn above" size in Settings, or one that will not
+    /// fit in the free space on the Mac. Returns false when the user cancels.
+    func confirmLarge(upload: Bool, bytes: Int64, files: Int, unknownFolders: Int, where dest: String, freeSpace: Int64?) -> Bool {
+        let limitMB = UserDefaults.standard.integer(forKey: Pref.largeTransferMB)
+        let tooBig = limitMB > 0 && bytes > Int64(limitMB) * 1_000_000
+        let noRoom = freeSpace.map { bytes > $0 } ?? false
+        guard tooBig || noRoom else { return true }
+        let a = NSAlert()
+        a.alertStyle = noRoom ? .critical : .warning
+        let verb = upload ? "Upload" : "Download"
+        a.messageText = noRoom ? "Not enough space on this Mac" : "\(verb) \(ByteFormat.string(bytes))?"
+        var info = "\(files) file\(files == 1 ? "" : "s"), \(ByteFormat.string(bytes))"
+        if unknownFolders > 0 { info += ", plus \(unknownFolders) folder\(unknownFolders == 1 ? "" : "s") not yet counted" }
+        info += "\nTo: \(dest)"
+        if noRoom, let f = freeSpace { info += "\n\nOnly \(ByteFormat.string(f)) is free there." }
+        else if limitMB > 0 { info += "\n\nYou asked to be warned above \(ByteFormat.string(Int64(limitMB) * 1_000_000)) (Settings → Transfers)." }
+        a.informativeText = info
+        a.addButton(withTitle: noRoom ? "\(verb) Anyway" : verb)
+        a.addButton(withTitle: "Cancel")
+        let ok = a.runModal() == .alertFirstButtonReturn
+        Log.shared.info("transfer", ok ? "Large transfer confirmed" : "Large transfer cancelled",
+                        ["direction": .plain(upload ? "upload" : "download"), "bytes": .plain(String(bytes)), "noRoom": .plain(String(noRoom))])
+        return ok
     }
 
     var runningCount: Int { jobs.filter { $0.state.isActive }.count }

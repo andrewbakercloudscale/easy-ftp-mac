@@ -4,16 +4,189 @@ import SwiftUI
 import UniformTypeIdentifiers
 
 struct SettingsView: View {
+    @AppStorage(Pref.settingsTab) private var tab = "general"
+
     var body: some View {
-        TabView {
-            GeneralSettings().tabItem { Label("General", systemImage: "gearshape") }
-            AppearanceSettings().tabItem { Label("Appearance", systemImage: "paintpalette") }
-            TransferSettings().tabItem { Label("Transfers", systemImage: "arrow.up.arrow.down") }
-            HostsSettings().tabItem { Label("Hosts", systemImage: "server.rack") }
-            SecuritySettings().tabItem { Label("Security", systemImage: "lock.shield") }
-            DiagnosticsSettings().tabItem { Label("Logs & Updates", systemImage: "stethoscope") }
+        TabView(selection: $tab) {
+            GeneralSettings().tabItem { Label("General", systemImage: "gearshape") }.tag("general")
+            AppearanceSettings().tabItem { Label("Appearance", systemImage: "paintpalette") }.tag("appearance")
+            TransferSettings().tabItem { Label("Transfers", systemImage: "arrow.up.arrow.down") }.tag("transfers")
+            ShortcutSettings().tabItem { Label("Shortcuts", systemImage: "command") }.tag("shortcuts")
+            HostsSettings().tabItem { Label("Hosts", systemImage: "server.rack") }.tag("hosts")
+            SecuritySettings().tabItem { Label("Security", systemImage: "lock.shield") }.tag("security")
+            DiagnosticsSettings().tabItem { Label("Logs & Updates", systemImage: "stethoscope") }.tag("diagnostics")
         }
-        .frame(width: 620, height: 470)
+        .frame(width: 680, height: 560)
+    }
+}
+
+/// Every command's shortcut, changeable by clicking it and pressing new keys. Developers can
+/// also edit shortcuts.json directly (Reveal File) and press Reload.
+extension SecuritySettings {
+    /// "Require Touch ID to connect". Both turning it on and turning it off need a fingerprint.
+    var touchIDBox: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 10) {
+                Image(systemName: "touchid").font(.system(size: 22)).foregroundStyle(gate.isEnabled ? Color.accentColor : Color.secondary)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Require Touch ID to connect to any server").font(.headline)
+                    Text(gate.isEnabled
+                         ? "On. Every sign-in asks for your fingerprint (the same host is not asked again for 10 minutes, or until the Mac sleeps or locks). Turning this off needs Touch ID too."
+                         : "Every sign-in to any host will need your fingerprint first. Once on, it can only be turned off with Touch ID.")
+                        .font(.caption).foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                    if !gate.isAvailable && !gate.isEnabled {
+                        Text(gate.unavailableReason).font(.caption).foregroundStyle(.orange).fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+                Spacer(minLength: 8)
+                Toggle("", isOn: Binding(get: { gate.isEnabled }, set: { want in
+                    busy = true
+                    Task { _ = await gate.setEnabled(want); busy = false }
+                }))
+                .toggleStyle(.switch)
+                .labelsHidden()
+                .disabled(busy || (!gate.isAvailable && !gate.isEnabled))
+                .accessibilityLabel("Require Touch ID to connect")
+            }
+        }
+        .padding(10)
+        .background(RoundedRectangle(cornerRadius: 8).fill(Color.secondary.opacity(0.08)))
+        .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Color.secondary.opacity(0.2), lineWidth: 0.5))
+    }
+}
+
+struct ShortcutSettings: View {
+    @State private var store = ShortcutStore.shared
+    @State private var recording: ShortcutAction?
+    @State private var filter = ""
+
+    var body: some View {
+        VStack(spacing: 0) {
+            HStack {
+                TextField("Search commands", text: $filter).textFieldStyle(.house).frame(maxWidth: 240)
+                Spacer()
+                Button { store.resetAll() } label: { Label("Reset All", systemImage: "arrow.counterclockwise") }
+                Menu {
+                    Button { export() } label: { Label("Export All…", systemImage: "square.and.arrow.up") }
+                    Button { importFile() } label: { Label("Import…", systemImage: "square.and.arrow.down") }
+                    Divider()
+                    Button { revealFile() } label: { Label("Reveal shortcuts.json", systemImage: "folder") }
+                    Button { store.reload() } label: { Label("Reload from File", systemImage: "arrow.clockwise") }
+                } label: { Label("Developer", systemImage: "chevron.left.forwardslash.chevron.right") }
+                .fixedSize()
+            }
+            .padding(12)
+            if !store.problems.isEmpty {
+                VStack(alignment: .leading, spacing: 2) {
+                    ForEach(store.problems, id: \.self) { Text($0) }
+                }
+                .font(.caption).foregroundStyle(.orange)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, 12).padding(.bottom, 6)
+            }
+            List {
+                ForEach(ShortcutAction.Group.allCases, id: \.self) { g in
+                    let items = ShortcutAction.allCases.filter { $0.group == g && matches($0) }
+                    if !items.isEmpty {
+                        Section(g.rawValue) {
+                            ForEach(items) { a in row(a) }
+                        }
+                    }
+                }
+            }
+            Text("Click a shortcut, then press the new keys (with ⌘, ⌃ or ⌥). Esc cancels, ⌫ removes it. Shortcuts live in shortcuts.json in Easy FTP's Application Support folder; only changes are saved there.")
+                .font(.caption).foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(12)
+        }
+        .background(KeyRecorder(recording: $recording, store: store))
+    }
+
+    private func matches(_ a: ShortcutAction) -> Bool {
+        filter.isEmpty || a.title.localizedCaseInsensitiveContains(filter) || a.rawValue.localizedCaseInsensitiveContains(filter)
+    }
+
+    private func row(_ a: ShortcutAction) -> some View {
+        let conflicts = store.conflicts(a)
+        return HStack(spacing: 10) {
+            VStack(alignment: .leading, spacing: 1) {
+                Text(a.title)
+                if !conflicts.isEmpty {
+                    Text("Also used by \(conflicts.map(\.title).joined(separator: ", "))")
+                        .font(.caption).foregroundStyle(.orange)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            Spacer()
+            Button { recording = recording == a ? nil : a } label: {
+                Text(recording == a ? "Press keys…" : (store.binding(a)?.display ?? "None"))
+                    .font(.system(size: 12, weight: .medium, design: .rounded))
+                    .frame(minWidth: 92)
+            }
+            .buttonStyle(recording == a ? .housePrimary : .house)
+            .help("Click, then press the new shortcut")
+            .accessibilityLabel("\(a.title) shortcut: \(store.binding(a)?.display ?? "none")")
+            Button { store.reset(a) } label: { Image(systemName: "arrow.uturn.backward") }
+                .buttonStyle(.navIcon)
+                .disabled(!store.isCustom(a))
+                .help("Back to \(a.defaultBinding?.display ?? "no shortcut")")
+                .accessibilityLabel("Reset \(a.title)")
+        }
+    }
+
+    private func export() {
+        let p = NSSavePanel()
+        p.nameFieldStringValue = "easy-ftp-shortcuts.json"
+        p.allowedContentTypes = [.json]
+        guard p.runModal() == .OK, let u = p.url else { return }
+        do { try store.exportAll().write(to: u, options: .atomic) } catch { Log.shared.error("shortcuts", "Export failed", error: error) }
+    }
+
+    private func importFile() {
+        let p = NSOpenPanel()
+        p.allowedContentTypes = [.json]
+        guard p.runModal() == .OK, let u = p.url else { return }
+        do { try store.importFile(u) } catch { Log.shared.error("shortcuts", "Import failed", error: error) }
+    }
+
+    private func revealFile() {
+        let u = ShortcutStore.fileURL
+        if !FileManager.default.fileExists(atPath: u.path) { try? Data("{}\n".utf8).write(to: u) }
+        NSWorkspace.shared.activateFileViewerSelecting([u])
+    }
+}
+
+/// While a row is recording, takes the next key press in this window as the new shortcut.
+private struct KeyRecorder: NSViewRepresentable {
+    @Binding var recording: ShortcutAction?
+    let store: ShortcutStore
+
+    func makeCoordinator() -> Coordinator { Coordinator() }
+    func makeNSView(context: Context) -> NSView { NSView() }
+
+    func updateNSView(_ v: NSView, context: Context) {
+        context.coordinator.stop()
+        guard let action = recording else { return }
+        context.coordinator.monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { e in
+            if e.keyCode == 53 { recording = nil; return nil }                       // Esc: cancel
+            if e.keyCode == 51 && e.modifierFlags.intersection([.command, .control, .option]).isEmpty {
+                store.set(action, nil); recording = nil; return nil                  // ⌫: remove
+            }
+            guard let b = ShortcutStore.binding(from: e) else { return nil }
+            guard b.isUsable else { NSSound.beep(); return nil }
+            store.set(action, b)
+            Log.shared.info("shortcuts", "Shortcut changed", ["action": .plain(action.rawValue), "keys": .plain(b.description)])
+            recording = nil
+            return nil
+        }
+    }
+
+    static func dismantleNSView(_ v: NSView, coordinator: Coordinator) { coordinator.stop() }
+
+    final class Coordinator {
+        var monitor: Any?
+        func stop() { if let m = monitor { NSEvent.removeMonitor(m) }; monitor = nil }
     }
 }
 
@@ -100,9 +273,42 @@ struct TransferSettings: View {
     @AppStorage(Pref.perHost) private var perHost = 2
     @AppStorage(Pref.globalLimit) private var globalLimit = 4
     @AppStorage(Pref.defaultConflict) private var conflict = ConflictPolicy.ask.rawValue
+    @AppStorage(Pref.doubleClickTransfers) private var doubleClickTransfers = false
+    @AppStorage(Pref.largeTransferMB) private var largeMB = 1000
+    @AppStorage(Pref.remoteDeleteToBin) private var deleteToBin = true
+    @AppStorage(Pref.remoteDeleteBackupMB) private var backupMB = 2000
 
     var body: some View {
         Form {
+            Section("Double-click") {
+                Toggle("Double-clicking files uploads or downloads them", isOn: $doubleClickTransfers)
+                Text("Mac files go to the folder open on the host, host files to the folder open on the Mac. Folders still open on a double-click. Off: a double-click previews the file.")
+                    .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            }
+            Section("Large transfers") {
+                Picker("Ask first when larger than", selection: $largeMB) {
+                    Text("Never ask").tag(0)
+                    Text("100 MB").tag(100)
+                    Text("500 MB").tag(500)
+                    Text("1 GB").tag(1000)
+                    Text("5 GB").tag(5000)
+                    Text("10 GB").tag(10000)
+                }
+                Text("Downloads that will not fit in the free space on the Mac are always questioned. For downloads, selected files are counted; folders on the host are sized only as they transfer.")
+                    .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            }
+            Section("Deleting on a host") {
+                Toggle("Download a copy to the Bin before deleting", isOn: $deleteToBin)
+                Picker("Largest copy", selection: $backupMB) {
+                    Text("100 MB").tag(100)
+                    Text("500 MB").tag(500)
+                    Text("2 GB").tag(2000)
+                    Text("10 GB").tag(10000)
+                }
+                .disabled(!deleteToBin)
+                Text("Servers have no Bin. With this on, what you delete is copied to the macOS Bin first, in a folder named after the host, and nothing is deleted unless every file copied in full. Larger deletes ask whether to go ahead without a copy.")
+                    .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            }
             Section("Concurrency") {
                 Stepper("Per host: \(perHost)", value: $perHost, in: 1...6)
                 Stepper("Overall: \(globalLimit)", value: $globalLimit, in: 1...12)
@@ -189,9 +395,12 @@ struct HostsSettings: View {
 struct SecuritySettings: View {
     @State private var entries = TrustStore.shared.all
     @State private var selection: String?
+    @State private var gate = TouchIDGate.shared
+    @State private var busy = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
+            touchIDBox
             Text("Trusted SSH host keys").font(.headline)
             Text("Easy FTP checks these on every connection. A changed key blocks the connection until you verify and replace it.").font(.caption).foregroundStyle(.secondary)
             List(selection: $selection) {

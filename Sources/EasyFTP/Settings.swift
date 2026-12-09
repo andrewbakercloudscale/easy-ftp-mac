@@ -44,6 +44,14 @@ enum Pref {
     static let tabBarStyle = "tabBarStyle"
     static let restoreTabs = "restoreTabs"
     static let showStatusBar = "showStatusBar"
+    static let doubleClickTransfers = "doubleClickTransfers"
+    static let settingsTab = "settingsTab"
+    /// Ask before a transfer larger than this many MB; 0 never asks.
+    static let largeTransferMB = "largeTransferMB"
+    /// Copy what is deleted on a host into the macOS Bin first.
+    static let remoteDeleteToBin = "remoteDeleteToBin"
+    /// The largest backup made before a delete, in MB.
+    static let remoteDeleteBackupMB = "remoteDeleteBackupMB"
 
     static func registerDefaults() {
         UserDefaults.standard.register(defaults: [
@@ -66,6 +74,10 @@ enum Pref {
             monoSizes: true,
             restoreTabs: true,
             showStatusBar: true,
+            doubleClickTransfers: false,
+            largeTransferMB: 1000,
+            remoteDeleteToBin: true,
+            remoteDeleteBackupMB: 2000,
         ])
     }
 }

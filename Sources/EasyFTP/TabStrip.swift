@@ -21,9 +21,9 @@ struct TabStrip: View {
             }
             UpdatePill()
             Button { app.newTab() } label: {
-                Image(systemName: "plus").font(.system(size: 12, weight: .semibold)).frame(width: 26, height: 24)
+                Image(systemName: "plus")
             }
-            .buttonStyle(.borderless)
+            .buttonStyle(.navIcon)
             .help("New tab (⌘T)")
             .accessibilityLabel("New tab")
             .padding(.horizontal, 6)
@@ -67,9 +67,9 @@ struct TabItem: View {
                 .accessibilityLabel("\(jobs) transfers active")
             }
             Button { app.requestClose(ws) } label: {
-                Image(systemName: "xmark").font(.system(size: 9, weight: .bold)).frame(width: 14, height: 14)
+                Image(systemName: "xmark").font(.system(size: 9, weight: .bold)).foregroundStyle(Color.primary).frame(width: 14, height: 14)
             }
-            .buttonStyle(.borderless)
+            .buttonStyle(.plain)
             .opacity(hover || selected ? 1 : 0)
             .accessibilityLabel("Close tab \(ws.title)")
         }
@@ -95,16 +95,16 @@ struct TabItem: View {
             return true
         }
         .contextMenu {
-            Button("Rename Tab…") { startRename() }
-            Button("Duplicate Tab") { app.duplicate(ws) }
+            Button { startRename() } label: { Label("Rename Tab…", systemImage: "pencil") }
+            Button { app.duplicate(ws) } label: { Label("Duplicate Tab", systemImage: "plus.square.on.square") }
             Divider()
-            Button("Move Left") { app.move(ws.id, by: -1) }
-            Button("Move Right") { app.move(ws.id, by: 1) }
+            Button { app.move(ws.id, by: -1) } label: { Label("Move Left", systemImage: "arrow.left") }
+            Button { app.move(ws.id, by: 1) } label: { Label("Move Right", systemImage: "arrow.right") }
             Divider()
-            if ws.state.isConnected { Button("Disconnect") { ws.disconnect() } }
-            else if ws.profile != nil { Button("Reconnect") { ws.reconnect(app: app) } }
-            Button("Close Tab") { app.requestClose(ws) }
-            Button("Close Other Tabs") { app.closeOthers(ws) }.disabled(app.workspaces.count < 2)
+            if ws.state.isConnected { Button { ws.disconnect() } label: { Label("Disconnect", systemImage: "eject") } }
+            else if ws.profile != nil { Button { ws.reconnect(app: app) } label: { Label("Reconnect", systemImage: "arrow.clockwise") } }
+            Button { app.requestClose(ws) } label: { Label("Close Tab", systemImage: "xmark") }
+            Button { app.closeOthers(ws) } label: { Label("Close Other Tabs", systemImage: "xmark.square") }.disabled(app.workspaces.count < 2)
         }
         .onChange(of: app.renamingTab) { _, id in if id == ws.id { startRename(); app.renamingTab = nil } }
         .accessibilityElement(children: .combine)

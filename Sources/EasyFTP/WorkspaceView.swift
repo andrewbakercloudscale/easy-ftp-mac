@@ -36,6 +36,7 @@ struct MainWindow: View {
         .sheet(item: Binding(get: { app.hostKeyPrompts.isEmpty && app.secretPrompts.isEmpty ? app.conflictPrompts.first : nil }, set: { _ in })) { p in
             ConflictSheet(prompt: p) { app.conflictPrompts.removeAll { $0.id == p.id } }.interactiveDismissDisabled().buttonStyle(.house)
         }
+        .sheet(isPresented: $app.showingPermissions) { PermissionsSheet().buttonStyle(.house) }
         .sheet(item: $app.editingProfile) { p in
             ProfileEditor(profile: p, isNew: app.editingIsNew).buttonStyle(.house)
         }
@@ -55,14 +56,21 @@ struct WorkspaceView: View {
                 let total = geo.size.width
                 let left = max(Self.minPane, min(total - Self.minPane, total * ws.splitFraction))
                 HStack(spacing: 0) {
-                    PaneView(ws: ws, pane: ws.local).frame(width: left)
-                        .simultaneousGesture(TapGesture().onEnded { ws.focused = .local })
+                    VStack(spacing: 0) {
+                        PaneView(ws: ws, pane: ws.local)
+                        PaneActionBar(ws: ws, side: .local)
+                    }
+                    .frame(width: left)
+                    .simultaneousGesture(TapGesture().onEnded { ws.focused = .local })
                     divider(total: total, left: left)
-                    PaneView(ws: ws, pane: ws.remote).frame(maxWidth: .infinity)
-                        .simultaneousGesture(TapGesture().onEnded { ws.focused = .remote })
+                    VStack(spacing: 0) {
+                        PaneView(ws: ws, pane: ws.remote)
+                        PaneActionBar(ws: ws, side: .remote)
+                    }
+                    .frame(maxWidth: .infinity)
+                    .simultaneousGesture(TapGesture().onEnded { ws.focused = .remote })
                 }
             }
-            ActionBar(ws: ws)
             if app.queueOpen {
                 QueueView(filterProfile: nil).frame(height: 210).transition(.move(edge: .bottom))
             }
@@ -85,47 +93,51 @@ struct WorkspaceView: View {
     }
 }
 
-/// The two explicit, direction-naming buttons and the queue summary.
-struct ActionBar: View {
+/// Under each pane, the button that sends that pane's selection to the other side: Upload under
+/// the Mac, Download under the host. The host side also carries the queue summary.
+struct PaneActionBar: View {
     @Environment(AppModel.self) private var app
     let ws: Workspace
+    let side: Side
 
     var body: some View {
         @Bindable var app = app
         HStack(spacing: 10) {
-            Button { app.upload(ws) } label: {
-                Label("Upload to host", systemImage: "arrow.right.circle.fill")
-            }
-            .disabled(!ws.state.isConnected || ws.local.selection.isEmpty)
-            .help("Copy the selected Mac files to \(ws.profile?.displayName ?? "the host"): \(ws.remote.path)")
-            .keyboardShortcut(.rightArrow, modifiers: [.command, .option])
-
-            Button { app.download(ws) } label: {
-                Label("Download to Mac", systemImage: "arrow.left.circle.fill")
-            }
-            .disabled(!ws.state.isConnected || ws.remote.selection.isEmpty)
-            .help("Copy the selected host files to \(ws.local.path)")
-            .keyboardShortcut(.leftArrow, modifiers: [.command, .option])
-
-            Spacer()
-            Button { withAnimation(.snappy) { app.queueOpen.toggle() } } label: {
-                HStack(spacing: 8) {
-                    if app.runningCount > 0 { ProgressView().controlSize(.mini) }
-                    Text("Transfers: \(app.runningCount) running · \(app.pendingCount) waiting · \(app.completedCount) done")
-                        .monospacedDigit()
-                    if app.failedCount > 0 {
-                        Text("\(app.failedCount) need attention").foregroundStyle(.orange).fontWeight(.semibold)
-                    }
-                    Image(systemName: app.queueOpen ? "chevron.down" : "chevron.up")
+            if side == .local {
+                Button { app.upload(ws) } label: {
+                    Label("Upload to host", systemImage: "arrow.right.circle.fill")
                 }
-                .font(.system(size: 11))
+                .disabled(!ws.state.isConnected || ws.local.selection.isEmpty)
+                .help("Copy the selected Mac files to \(ws.profile?.displayName ?? "the host"): \(ws.remote.path)")
+                Spacer(minLength: 0)
+            } else {
+                Button { app.download(ws) } label: {
+                    Label("Download to Mac", systemImage: "arrow.left.circle.fill")
+                }
+                .disabled(!ws.state.isConnected || ws.remote.selection.isEmpty)
+                .help("Copy the selected host files to \(ws.local.path)")
+                Spacer(minLength: 8)
+                Button { withAnimation(.snappy) { app.queueOpen.toggle() } } label: {
+                    HStack(spacing: 8) {
+                        if app.runningCount > 0 { ProgressView().controlSize(.mini) }
+                        Text("Transfers: \(app.runningCount) running · \(app.pendingCount) waiting · \(app.completedCount) done")
+                            .monospacedDigit()
+                            .fixedSize()
+                        if app.failedCount > 0 {
+                            Text("\(app.failedCount) need attention").foregroundStyle(.orange).fontWeight(.semibold).fixedSize()
+                        }
+                        Image(systemName: app.queueOpen ? "chevron.down" : "chevron.up")
+                    }
+                    .font(.system(size: 11))
+                }
+                .buttonStyle(.borderless)
+                .accessibilityLabel("Transfers: \(app.runningCount) running, \(app.pendingCount) waiting, \(app.completedCount) done. \(app.queueOpen ? "Hide" : "Show") queue")
             }
-            .buttonStyle(.borderless)
-            .accessibilityLabel("Transfers: \(app.runningCount) running, \(app.pendingCount) waiting, \(app.completedCount) done. \(app.queueOpen ? "Hide" : "Show") queue")
         }
         .controlSize(.regular)
+        .frame(height: 30)
         .padding(.horizontal, 12)
-        .padding(.vertical, 7)
+        .padding(.vertical, 4)
         .background(.bar)
         .overlay(alignment: .top) { Divider() }
     }
@@ -146,7 +158,7 @@ struct BannerView: View {
                 }
                 Spacer(minLength: 8)
                 if b.showLogs { Button("Show Log") { openWindow(id: "logs") }.controlSize(.small) }
-                Button { app.banner = nil } label: { Image(systemName: "xmark") }.buttonStyle(.borderless)
+                Button { app.banner = nil } label: { Image(systemName: "xmark") }.buttonStyle(.navIcon)
             }
             .padding(12)
             .frame(maxWidth: 560)

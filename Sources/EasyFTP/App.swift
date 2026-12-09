@@ -57,70 +57,130 @@ struct EasyFTPApp: App {
 struct AppCommands: Commands {
     let app: AppModel
     @Environment(\.openWindow) private var openWindow
+    @Environment(\.openSettings) private var openSettings
+    /// Read so the menus rebuild when a shortcut changes.
+    private var keys = ShortcutStore.shared
+
+    private func paneCommand(_ c: String) {
+        if let ws = app.selected { NotificationCenter.default.post(name: .paneCommand, object: ws.id, userInfo: ["command": c]) }
+    }
 
     var body: some Commands {
+        let _ = keys.overrides
         CommandGroup(replacing: .appInfo) {
             Button("About CloudScale Easy FTP") { openWindow(id: "about") }
-            Button("Check for Updates…") { app.checkForUpdates(userInitiated: true); openWindow(id: "about") }
+            Button("Check for Updates…") { app.checkForUpdates(userInitiated: true); openWindow(id: "about") }.shortcut(.checkUpdates)
+            Divider()
+            Button("Grant Permissions…") { Permissions.shared.refresh(); app.showingPermissions = true }.shortcut(.permissions)
+        }
+        CommandGroup(after: .appSettings) {
+            Button("Keyboard Shortcuts…") {
+                UserDefaults.standard.set("shortcuts", forKey: Pref.settingsTab)
+                openSettings()
+            }
+            .shortcut(.settingsShortcuts)
         }
         CommandGroup(replacing: .newItem) {
-            Button("New Tab") { app.newTab() }.keyboardShortcut("t")
-            Button("New Host…") { app.editingIsNew = true; app.editingProfile = HostProfile(color: .blue) }.keyboardShortcut("n")
+            Button("New Tab") { app.newTab() }.shortcut(.newTab)
+            Button("New Host…") { app.editingIsNew = true; app.editingProfile = HostProfile(color: .blue) }.shortcut(.newHost)
+            Button("Edit Host…") {
+                if let p = app.selected?.profile { app.editingIsNew = false; app.editingProfile = p }
+            }
+            .shortcut(.editHost)
+            .disabled(app.selected?.profile == nil)
             Menu("Connect To") {
                 if app.profileList.isEmpty { Text("No saved hosts") }
                 ForEach(app.profileList) { p in
                     Button(p.displayName) { if let ws = app.selected, !ws.state.isConnected { app.connectConfirmed(p, in: ws) } else if app.confirmProduction(p) { app.newTab(profile: p) } }
                 }
             }
+            Button("Connect") {
+                if let ws = app.selected, let p = ws.profile, !ws.state.isConnected { app.connectConfirmed(p, in: ws) }
+            }
+            .shortcut(.connect)
+            .disabled(app.selected?.profile == nil || (app.selected?.state.isConnected ?? false))
+            Button("Disconnect") { app.selected?.disconnect() }
+                .shortcut(.disconnect)
+                .disabled(!(app.selected?.state.isConnected ?? false))
             Divider()
-            Button("Close Tab") { if let ws = app.selected { app.requestClose(ws) } }.keyboardShortcut("w")
-            Button("Reopen Closed Tab") { app.reopenClosed() }.keyboardShortcut("t", modifiers: [.command, .shift]).disabled(app.closedTabs.isEmpty)
-            Button("Duplicate Tab") { if let ws = app.selected { app.duplicate(ws) } }
-            Button("Rename Tab…") { app.renamingTab = app.selected?.id }
+            Button("Close Tab") { if let ws = app.selected { app.requestClose(ws) } }.shortcut(.closeTab)
+            Button("Reopen Closed Tab") { app.reopenClosed() }.shortcut(.reopenTab).disabled(app.closedTabs.isEmpty)
+            Button("Duplicate Tab") { if let ws = app.selected { app.duplicate(ws) } }.shortcut(.duplicateTab)
+            Button("Rename Tab…") { app.renamingTab = app.selected?.id }.shortcut(.renameTab)
         }
         CommandGroup(before: .toolbar) {
-            ForEach(ViewMode.allCases) { m in
-                Button(m.title) { app.selected?.focusedPane.viewMode = m }
-                    .keyboardShortcut(KeyEquivalent(m.shortcut), modifiers: [.command, .control])
-            }
+            Button("as Icons") { app.selected?.focusedPane.viewMode = .icons }.shortcut(.viewIcons)
+            Button("as List") { app.selected?.focusedPane.viewMode = .list }.shortcut(.viewList)
+            Button("as Columns") { app.selected?.focusedPane.viewMode = .columns }.shortcut(.viewColumns)
+            Button("as Gallery") { app.selected?.focusedPane.viewMode = .gallery }.shortcut(.viewGallery)
+            Divider()
+            Button("Show / Hide Hidden Files") { if let p = app.selected?.focusedPane { p.showHidden.toggle() } }.shortcut(.toggleHidden)
             Divider()
         }
         CommandMenu("Go") {
-            Button("Go to Path…") { if let ws = app.selected { NotificationCenter.default.post(name: .focusPath, object: ws.id) } }.keyboardShortcut("l")
-            Button("Refresh") { app.selected?.focusedPane.reload() }.keyboardShortcut("r")
-            Button("Back") { app.selected?.focusedPane.goBack() }.keyboardShortcut("[")
-            Button("Forward") { app.selected?.focusedPane.goForward() }.keyboardShortcut("]")
-            Button("Enclosing Folder") { app.selected?.focusedPane.goUp() }.keyboardShortcut(.upArrow)
+            Button("Go to Path…") { if let ws = app.selected { NotificationCenter.default.post(name: .focusPath, object: ws.id) } }.shortcut(.goToPath)
+            Button("Refresh") { app.selected?.focusedPane.reload() }.shortcut(.refresh)
+            Button("Back") { app.selected?.focusedPane.goBack() }.shortcut(.back)
+            Button("Forward") { app.selected?.focusedPane.goForward() }.shortcut(.forward)
+            Button("Enclosing Folder") { app.selected?.focusedPane.goUp() }.shortcut(.enclosingFolder)
+            Button("Home Folder") { if let ws = app.selected { app.goHome(in: ws) } }.shortcut(.goHome)
             Divider()
-            Button("Focus Mac Pane") { app.selected?.focused = .local }.keyboardShortcut("1", modifiers: [.command, .option])
-            Button("Focus Host Pane") { app.selected?.focused = .remote }.keyboardShortcut("2", modifiers: [.command, .option])
+            Button("Focus Mac Pane") { app.selected?.focused = .local }.shortcut(.focusMac)
+            Button("Focus Host Pane") { app.selected?.focused = .remote }.shortcut(.focusHost)
+            Button("Switch to Other Pane") { if let ws = app.selected { ws.focused = ws.focused == .local ? .remote : .local } }.shortcut(.otherPane)
+            Divider()
+            Button("Add / Remove Favourite") {
+                if let ws = app.selected { app.toggleFavorite(in: ws, side: ws.focused) }
+            }
+            .shortcut(.toggleFavorite)
+            .disabled(app.selected?.profile == nil)
+            Menu("Favourites") {
+                let ws = app.selected
+                let side: FavoriteFolder.Side = ws?.focused == .local ? .local : .remote
+                let favs = ws?.profile?.favorites(on: side) ?? []
+                if favs.isEmpty { Text("None yet: press the star in the path bar") }
+                ForEach(Array(favs.prefix(9).enumerated()), id: \.element.id) { i, f in
+                    Button(f.name) { if let ws { app.openFavorite(i + 1, in: ws) } }
+                        .shortcut([.favorite1, .favorite2, .favorite3, .favorite4, .favorite5, .favorite6, .favorite7, .favorite8, .favorite9][i])
+                }
+            }
         }
         CommandMenu("Transfer") {
-            Button("Upload Selection to Host") { if let ws = app.selected { app.upload(ws) } }.keyboardShortcut(.rightArrow, modifiers: [.command, .option])
-            Button("Download Selection to Mac") { if let ws = app.selected { app.download(ws) } }.keyboardShortcut(.leftArrow, modifiers: [.command, .option])
+            Button("Upload Selection to Host") { if let ws = app.selected { app.upload(ws) } }.shortcut(.upload)
+            Button("Download Selection to Mac") { if let ws = app.selected { app.download(ws) } }.shortcut(.download)
             Divider()
-            Button(app.queueOpen ? "Hide Queue" : "Show Queue") { app.queueOpen.toggle() }.keyboardShortcut("j")
-            Button("Retry Failed Transfers") { Task { await TransferQueue.shared.retryAllFailed() } }
-            Button("Cancel All Transfers") { Task { await TransferQueue.shared.cancelAll() } }
+            Button("New Folder…") { paneCommand("newFolder") }.shortcut(.newFolder)
+            Button("Rename…") { paneCommand("rename") }.shortcut(.rename)
+            Button("Copy Path") { if let ws = app.selected { app.copyPaths(in: ws) } }.shortcut(.copyPath)
+            Button("Delete Selection…") {
+                if let ws = app.selected { NotificationCenter.default.post(name: .deleteSelection, object: ws.id) }
+            }
+            .shortcut(.deleteSelection)
             Divider()
-            Button("Disconnect") { app.selected?.disconnect() }.disabled(!(app.selected?.state.isConnected ?? false))
-            Button("Reconnect") { if let ws = app.selected { ws.reconnect(app: app) } }.disabled(app.selected?.profile == nil)
+            Button(app.queueOpen ? "Hide Queue" : "Show Queue") { app.queueOpen.toggle() }.shortcut(.toggleQueue)
+            Button("Retry Failed Transfers") { Task { await TransferQueue.shared.retryAllFailed() } }.shortcut(.retryFailed)
+            Button("Cancel All Transfers") { Task { await TransferQueue.shared.cancelAll() } }.shortcut(.cancelAll)
         }
         CommandGroup(after: .windowArrangement) {
             Divider()
-            Button("Next Tab") { app.selectTab(offset: 1) }.keyboardShortcut("]", modifiers: [.command, .shift])
-            Button("Previous Tab") { app.selectTab(offset: -1) }.keyboardShortcut("[", modifiers: [.command, .shift])
+            Button("Next Tab") { app.selectTab(offset: 1) }.shortcut(.nextTab)
+            Button("Previous Tab") { app.selectTab(offset: -1) }.shortcut(.previousTab)
             ForEach(0..<9, id: \.self) { i in
-                Button("Tab \(i + 1)") { app.selectTab(index: i) }.keyboardShortcut(KeyEquivalent(Character("\(i + 1)")))
+                Button("Tab \(i + 1)") { app.selectTab(index: i) }
+                    .shortcut([.tab1, .tab2, .tab3, .tab4, .tab5, .tab6, .tab7, .tab8, .tab9][i])
             }
             Divider()
-            Button("Log") { openWindow(id: "logs") }.keyboardShortcut("l", modifiers: [.command, .option])
+            Button("Log") { openWindow(id: "logs") }.shortcut(.showLog)
         }
         CommandGroup(replacing: .help) {
             Button("Show Log") { openWindow(id: "logs") }
-            Button("Share Diagnostic Logs…") { Diagnostics.share(includeSensitive: false, from: nil) }
+            Button("Share Diagnostic Logs…") { Diagnostics.share(includeSensitive: false, from: nil) }.shortcut(.shareLogs)
             Button("Email Diagnostic Logs…") { Diagnostics.emailSupport(includeSensitive: false) }
             Divider()
+            Button("Keyboard Shortcuts") {
+                UserDefaults.standard.set("shortcuts", forKey: Pref.settingsTab)
+                openSettings()
+            }
             Button("Release Notes") { NSWorkspace.shared.open(Updater.releasesPage) }
             Button("Reveal Log Folder") { NSWorkspace.shared.open(Log.directory) }
         }
@@ -136,12 +196,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             Task { await TransferQueue.shared.interruptAll(reason: "the Mac went to sleep") }
             Task { await ConnectionPool.shared.drain() }
             Log.shared.notice("app", "Mac going to sleep: transfers interrupted, connections closed")
+            Task { @MainActor in TouchIDGate.shared.forgetApprovals() }
         }
         ws.addObserver(forName: NSWorkspace.didWakeNotification, object: nil, queue: .main) { _ in
             Log.shared.notice("app", "Mac woke up; interrupted transfers wait for you to retry")
             Task { @MainActor in
                 AppDelegate.model?.show(.info, "Transfers were interrupted by sleep", "Review them in the queue and press Retry Failed when ready.", seconds: 12)
             }
+        }
+        DistributedNotificationCenter.default().addObserver(forName: .init("com.apple.screenIsLocked"), object: nil, queue: .main) { _ in
+            Task { @MainActor in TouchIDGate.shared.forgetApprovals() }
         }
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { self.adoptMainWindow() }
     }
