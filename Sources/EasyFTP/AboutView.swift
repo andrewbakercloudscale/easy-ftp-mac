@@ -15,7 +15,8 @@ struct AboutView: View {
                 Text("Version \(Updater.currentVersion) (\(Updater.currentBuild))").foregroundStyle(.secondary).textSelection(.enabled)
             }
             Text("Two panes, always: your Mac on the left, your host on the right. SFTP, SCP, FTPS and — only if you insist — FTP.")
-                .multilineTextAlignment(.center).font(.callout).frame(maxWidth: 380)
+                .multilineTextAlignment(.center).font(.callout)
+                .fixedSize(horizontal: false, vertical: true).frame(width: 380)
 
             UpdateBox()
 
@@ -47,6 +48,7 @@ struct AboutView: View {
             }
             Text("A Swift rewrite of Easy FTP for Windows (VB6, 2016) by Andrew Baker.\nNo telemetry. Passwords live in your Keychain.\n© 2026 CloudScale Consulting")
                 .font(.caption2).foregroundStyle(.secondary).multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true).frame(width: 420)
         }
         .padding(26)
         .frame(width: 480)

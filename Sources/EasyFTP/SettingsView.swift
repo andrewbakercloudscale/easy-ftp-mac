@@ -194,12 +194,30 @@ struct SecuritySettings: View {
         VStack(alignment: .leading, spacing: 8) {
             Text("Trusted SSH host keys").font(.headline)
             Text("Easy FTP checks these on every connection. A changed key blocks the connection until you verify and replace it.").font(.caption).foregroundStyle(.secondary)
-            Table(entries, selection: $selection) {
-                TableColumn("Host") { e in Text(e.endpoint).font(.caption.monospaced()) }
-                TableColumn("Type") { e in Text(e.keyType).font(.caption) }.width(110)
-                TableColumn("Fingerprint") { e in Text(e.fingerprint).font(.caption.monospaced()).textSelection(.enabled) }
-                TableColumn("Trusted") { e in Text(e.trusted, style: .date).font(.caption) }.width(90)
+            List(selection: $selection) {
+                ForEach(entries, id: \.endpoint) { e in
+                    VStack(alignment: .leading, spacing: 3) {
+                        HStack(alignment: .firstTextBaseline) {
+                            Text(e.endpoint).font(.system(size: 12, weight: .semibold, design: .monospaced))
+                                .lineLimit(1).truncationMode(.middle)
+                            Spacer(minLength: 8)
+                            Text(e.trusted, style: .date).font(.caption).foregroundStyle(.secondary).fixedSize()
+                        }
+                        HStack(spacing: 6) {
+                            Text(e.keyType).font(.system(size: 10, weight: .medium))
+                                .padding(.horizontal, 5).padding(.vertical, 1)
+                                .background(RoundedRectangle(cornerRadius: 3).fill(Color.secondary.opacity(0.15)))
+                                .fixedSize()
+                            Text(e.fingerprint).font(.system(size: 11, design: .monospaced)).foregroundStyle(.secondary)
+                                .lineLimit(1).minimumScaleFactor(0.75).textSelection(.enabled)
+                        }
+                    }
+                    .padding(.vertical, 4)
+                    .tag(e.endpoint)
+                }
             }
+            .listStyle(.inset(alternatesRowBackgrounds: true))
+            .overlay { if entries.isEmpty { Text("No trusted keys yet").foregroundStyle(.tertiary) } }
             HStack {
                 Button("Forget Selected Key") {
                     if let s = selection { try? TrustStore.shared.forget(s); entries = TrustStore.shared.all }
