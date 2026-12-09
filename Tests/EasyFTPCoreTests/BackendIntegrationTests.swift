@@ -201,4 +201,33 @@ final class BackendIntegrationTests: XCTestCase {
             XCTFail("created a folder in a read-only folder")
         } catch FTPError.permissionDenied {}
     }
+
+    /// The host hashes with sha256sum over an exec channel; both directions report a hash match.
+    func testSFTPChecksumBothWays() async throws {
+        let conn = RemoteConnection(target: TestEnv.sftp())
+        try await conn.connect(prompter: ScriptedPrompter())
+        defer { conn.close() }
+        let data = TestEnv.randomData(1_500_000)
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("sha-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let src = dir.appendingPathComponent("it's a file.bin")
+        try data.write(to: src)
+        let remote = "/home/tester/upload/sha \(UUID().uuidString.prefix(6)) it's.bin"
+        let profile = HostProfile(label: "t", host: "h", username: "u")
+        let up = TransferJob(id: UUID(), batchID: UUID(), direction: .upload, kind: .file, localPath: src.path, remotePath: remote,
+                             profile: profile, dependsOn: nil, state: .pending, bytesDone: 0, totalBytes: nil, bytesPerSecond: 0,
+                             created: Date(), attempts: 0, sourceSize: nil, sourceModified: nil, replaceApproved: false)
+        let r1 = try await conn.run { b, c in try TransferEngine.upload(up, backend: b, cancel: c, verifyHash: true, progress: { _ in }, phase: { _ in }) }
+        XCTAssertTrue(r1.verification.hasPrefix("SHA-256 matched"), r1.verification)
+        var down = up
+        down.id = UUID()
+        down.direction = .download
+        down.localPath = dir.appendingPathComponent("back.bin").path
+        let downJob = down
+        let r2 = try await conn.run { b, c in try TransferEngine.download(downJob, backend: b, root: dir, cancel: c, verifyHash: true, progress: { _ in }, phase: { _ in }) }
+        XCTAssertTrue(r2.verification.hasPrefix("SHA-256 matched"), r2.verification)
+        XCTAssertEqual(try Data(contentsOf: URL(fileURLWithPath: down.localPath)), data)
+        try await conn.run { b, _ in try b.remove(remote, isDirectory: false) }
+    }
 }

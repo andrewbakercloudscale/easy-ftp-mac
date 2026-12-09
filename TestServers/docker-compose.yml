@@ -8,6 +8,10 @@ services:
   scponly:
     build: { context: ., dockerfile: Dockerfile.ssh, args: { SFTP: "no" } }
     ports: ["127.0.0.1:2223:22"]
+  jump:
+    # A bastion for ProxyJump tests: forwards TCP, so `ssh -J` through it reaches "sftp:22".
+    build: { context: ., dockerfile: Dockerfile.ssh, args: { SFTP: "yes", FORWARD: "yes" } }
+    ports: ["127.0.0.1:2224:22"]
   ftp:
     build: { context: ., dockerfile: Dockerfile.ftp }
     ports:

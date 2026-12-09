@@ -1,3 +1,4 @@
+import CryptoKit
 @testable import EasyFTPCore
 import Foundation
 import XCTest
@@ -39,6 +40,12 @@ private final class MemoryBackend: RemoteBackend {
     }
     func remove(_ path: String, isDirectory: Bool) throws { files[path] = nil }
     func setModified(_ path: String, date: Date) throws {}
+    /// nil: the host cannot hash. "real": the true digest. Anything else: a wrong digest.
+    var hashMode: String?
+    func remoteSHA256(_ path: String, size: Int64?, cancel: CancelToken) -> String? {
+        guard let hashMode, let d = files[path] else { return nil }
+        return hashMode == "real" ? SHA256.hash(data: d).map { String(format: "%02x", $0) }.joined() : hashMode
+    }
     func close() {}
 }
 
@@ -81,5 +88,41 @@ final class TemporaryNameTests: XCTestCase {
     func testQueueDefaultsToTemporaryNames() async {
         let on = await TransferQueue.shared.temporaryUploadNames
         XCTAssertTrue(on)
+    }
+
+    func testSHA256MatchIsReported() throws {
+        let b = MemoryBackend()
+        b.hashMode = "real"
+        let r = try TransferEngine.upload(job(try sample()), backend: b, cancel: CancelToken(), verifyHash: true, progress: { _ in }, phase: { _ in })
+        XCTAssertTrue(r.verification.hasPrefix("SHA-256 matched"), r.verification)
+    }
+
+    func testSHA256MismatchReplacesNothing() throws {
+        let b = MemoryBackend()
+        b.files["/site/index.html"] = Data("original".utf8)
+        b.hashMode = String(repeating: "0", count: 64)
+        var j = job(try sample())
+        j.replaceApproved = true
+        XCTAssertThrowsError(try TransferEngine.upload(j, backend: b, cancel: CancelToken(), verifyHash: true, progress: { _ in }, phase: { _ in })) {
+            guard case FTPError.verificationFailed = $0 else { return XCTFail("\($0)") }
+        }
+        XCTAssertEqual(b.files["/site/index.html"], Data("original".utf8), "the original must survive a bad copy")
+        XCTAssertEqual(b.files.count, 1, "the temporary copy is removed")
+    }
+
+    func testHostWithoutHashFallsBackToSize() throws {
+        let b = MemoryBackend()
+        let r = try TransferEngine.upload(job(try sample()), backend: b, cancel: CancelToken(), verifyHash: true, progress: { _ in }, phase: { _ in })
+        XCTAssertTrue(r.verification.hasPrefix("Size matched"), r.verification)
+        XCTAssertTrue(r.verification.contains("SHA-256"), "says the hash was not checked")
+    }
+
+    func testDigestParsingAndQuoting() {
+        let h = String(repeating: "ab", count: 32)
+        XCTAssertEqual(SSHBackend.parseDigest("\(h)  /x/file\n"), h)
+        XCTAssertEqual(SSHBackend.parseDigest("\\\(h)  /x/odd\\nname\n"), h)
+        XCTAssertNil(SSHBackend.parseDigest("sha256sum: /x: No such file"))
+        XCTAssertNil(SSHBackend.parseDigest(""))
+        XCTAssertEqual(SSHBackend.shellQuote("it's $(x)"), "'it'\\''s $(x)'")
     }
 }

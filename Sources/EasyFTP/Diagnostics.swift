@@ -18,7 +18,7 @@ enum Diagnostics {
             "Uptime: \(Int(p.systemUptime / 3600))h, memory \(p.physicalMemory / 1_073_741_824) GB",
         ]
         let d = UserDefaults.standard
-        let keys = [Pref.perHost, Pref.globalLimit, Pref.defaultConflict, Pref.temporaryUploadNames, Pref.appearance, Pref.density, Pref.autoUpdate, Pref.logLevel]
+        let keys = [Pref.perHost, Pref.globalLimit, Pref.defaultConflict, Pref.temporaryUploadNames, Pref.verifyChecksums, Pref.appearance, Pref.density, Pref.autoUpdate, Pref.logLevel]
         lines.append("Settings: " + keys.map { "\($0)=\(d.object(forKey: $0).map { "\($0)" } ?? "-")" }.joined(separator: " "))
         lines.append("Profiles: \(ProfileStore().all.count), trusted host keys: \(TrustStore.shared.all.count)")
         return lines.joined(separator: "\n")

@@ -132,6 +132,7 @@ final class AppModel {
             await TransferQueue.shared.setLimits(perHost: UserDefaults.standard.integer(forKey: Pref.perHost),
                                                  global: UserDefaults.standard.integer(forKey: Pref.globalLimit))
             await TransferQueue.shared.setTemporaryUploadNames(UserDefaults.standard.bool(forKey: Pref.temporaryUploadNames))
+            await TransferQueue.shared.setVerifyChecksums(UserDefaults.standard.bool(forKey: Pref.verifyChecksums))
         }
         restoreTabs()
         if workspaces.isEmpty { newTab() }

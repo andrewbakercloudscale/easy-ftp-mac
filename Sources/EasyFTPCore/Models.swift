@@ -306,7 +306,7 @@ public struct Capabilities: OptionSet, Sendable, Codable, Hashable {
     /// Unix permissions can be changed (SFTP setstat, FTP SITE CHMOD).
     public static let chmod = Capabilities(rawValue: 1 << 11)
 
-    public static let all: Capabilities = [.list, .stat, .read, .write, .mkdir, .rename, .remove, .resume, .safeCommit, .setTimes, .chmod]
+    public static let all: Capabilities = [.list, .stat, .read, .write, .mkdir, .rename, .remove, .resume, .safeCommit, .setTimes, .chmod, .verifyHash]
 
     public var names: [String] {
         var n: [String] = []

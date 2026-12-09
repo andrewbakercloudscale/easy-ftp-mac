@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 
 public enum TransferDirection: String, Codable, Sendable {
@@ -146,7 +147,7 @@ enum TransferEngine {
     /// - Parameter temporaryName: write under a hidden temporary name and rename it into place
     ///   when complete (the default). False writes straight to the final name, for servers or
     ///   workflows where a rename is not allowed; a failed upload then leaves a partial file.
-    static func upload(_ job: TransferJob, backend b: RemoteBackend, cancel: CancelToken, temporaryName: Bool = true,
+    static func upload(_ job: TransferJob, backend b: RemoteBackend, cancel: CancelToken, temporaryName: Bool = true, verifyHash: Bool = false,
                        progress: @escaping (Int64) -> Void,
                        phase: (JobState) -> Void) throws -> (verification: String, partial: String?) {
         let fm = FileManager.default
@@ -219,6 +220,20 @@ enum TransferEngine {
             }
             verification = "Size matched (\(ByteFormat.string(size)))"
         }
+        if verifyHash, let remote = b.remoteSHA256(temp, size: size, cancel: cancel) {
+            try cancel.check()
+            let local = try localSHA256(job.localPath, cancel: cancel)
+            guard remote == local else {
+                if safe {
+                    try? b.remove(temp, isDirectory: false)
+                    throw FTPError.verificationFailed("The SHA-256 of \(name) on the server does not match this Mac's copy. The upload was removed and nothing was replaced. Retry the upload.")
+                }
+                throw FTPError.verificationFailed("The SHA-256 of \(name) on the server does not match this Mac's copy. It was written under its real name (temporary names are off), so the damaged file is on the server. Retry the upload.")
+            }
+            verification = "SHA-256 matched (\(ByteFormat.string(size)))"
+        } else if verifyHash, caps.contains(.stat) {
+            verification += "; host can’t compute SHA-256"
+        }
 
         if temp != final {
             try commitRemote(temp: temp, final: final, approved: job.replaceApproved, backend: b, id: job.id)
@@ -260,7 +275,7 @@ enum TransferEngine {
 
     // MARK: download
 
-    static func download(_ job: TransferJob, backend b: RemoteBackend, root: URL?, cancel: CancelToken,
+    static func download(_ job: TransferJob, backend b: RemoteBackend, root: URL?, cancel: CancelToken, verifyHash: Bool = false,
                          progress: @escaping (Int64) -> Void, phase: (JobState) -> Void) throws -> (verification: String, partial: String?) {
         let fm = FileManager.default
         let finalURL = URL(fileURLWithPath: job.localPath)
@@ -333,6 +348,17 @@ enum TransferEngine {
             }
             verification = "Size matched (\(ByteFormat.string(rs)))"
         }
+        if verifyHash, let remote = b.remoteSHA256(job.remotePath, size: remoteSize, cancel: cancel) {
+            try cancel.check()
+            let local = try localSHA256(temp.path, cancel: cancel)
+            guard remote == local else {
+                try? fm.removeItem(at: temp)
+                throw FTPError.verificationFailed("The SHA-256 of the downloaded \(name) does not match the server's. The download was removed and nothing was replaced. Retry the download.")
+            }
+            verification = "SHA-256 matched (\(ByteFormat.string(got)))"
+        } else if verifyHash, remoteSize != nil {
+            verification += "; host can’t compute SHA-256"
+        }
         do {
             if fm.fileExists(atPath: finalURL.path) {
                 guard job.replaceApproved else {
@@ -350,6 +376,22 @@ enum TransferEngine {
         } catch let e as FTPError { throw e } catch { throw error.asFTPError }
         if let remoteDate { try? fm.setAttributes([.modificationDate: remoteDate], ofItemAtPath: finalURL.path) }
         return (verification, nil)
+    }
+
+    /// SHA-256 of a local file, read in 1 MB pieces.
+    static func localSHA256(_ path: String, cancel: CancelToken) throws -> String {
+        guard let fh = FileHandle(forReadingAtPath: path) else {
+            throw FTPError.permissionDenied("Could not read \((path as NSString).lastPathComponent) to check it.")
+        }
+        defer { try? fh.close() }
+        var h = SHA256()
+        while true {
+            try cancel.check()
+            let d = try fh.read(upToCount: 1 << 20) ?? Data()
+            if d.isEmpty { break }
+            h.update(data: d)
+        }
+        return h.finalize().map { String(format: "%02x", $0) }.joined()
     }
 
     /// A transient failure after which a resumable partial file was kept.

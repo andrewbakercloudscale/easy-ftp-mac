@@ -54,6 +54,8 @@ enum Pref {
     static let remoteDeleteBackupMB = "remoteDeleteBackupMB"
     /// Upload as a hidden .part file and rename when complete. On by default.
     static let temporaryUploadNames = "temporaryUploadNames"
+    /// Compare SHA-256 with the host after each SSH transfer. On by default.
+    static let verifyChecksums = "verifyChecksums"
     /// Be Dazzled animates even when macOS Reduce Motion is on.
     static let dazzleAlwaysAnimate = "dazzleAlwaysAnimate"
     /// The animated splash when the app opens.
@@ -85,6 +87,7 @@ enum Pref {
             remoteDeleteToBin: true,
             remoteDeleteBackupMB: 2000,
             temporaryUploadNames: true,
+            verifyChecksums: true,
             dazzleAlwaysAnimate: false,
             showSplash: true,
         ])

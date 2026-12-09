@@ -71,8 +71,10 @@ public struct SSHConfig: Sendable {
         }
         var proxy = opts["proxycommand"]
         if proxy?.lowercased() == "none" { proxy = nil }
+        var jump = opts["proxyjump"]
+        if jump?.lowercased() == "none" { jump = nil }
         return Resolved(alias: alias, hostName: host, port: port, user: user,
-                        identityFiles: ids.map(expand), proxyCommand: proxy, proxyJump: opts["proxyjump"])
+                        identityFiles: ids.map(expand), proxyCommand: proxy, proxyJump: jump)
     }
 
     /// True when a value is safe to splice into a ProxyCommand that runs under /bin/sh.
@@ -83,6 +85,27 @@ public struct SSHConfig: Sendable {
         return s.unicodeScalars.allSatisfy { c in
             (c.value < 128 && (CharacterSet.alphanumerics.contains(c))) || "._:@[]-".unicodeScalars.contains(c)
         }
+    }
+
+    /// The ProxyCommand that does what `ProxyJump hops` does: the system's own ssh connects
+    /// through every hop but the last (`-J`), then opens a plain stream (`-W`) from the last hop
+    /// to the target. The hops are read with your ssh config, so they can be aliases with their
+    /// own keys and users; their host keys are checked by ssh against known_hosts, and BatchMode
+    /// makes an unknown or changed hop key fail rather than wait for a prompt nobody sees.
+    /// Easy FTP still verifies the target's own key itself. Nil when a hop holds anything that
+    /// is not a plain host, user@host or host:port.
+    public static func proxyCommand(forJump hops: String) -> String? {
+        let list = hops.split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) }
+        guard !list.isEmpty, list.count <= 8 else { return nil }
+        for h in list {
+            // ssh:// URIs are accepted by ssh but not here: keep the command to plain tokens.
+            guard isSafeToken(h), !h.contains("//") else { return nil }
+        }
+        let last = list[list.count - 1]
+        let via = list.dropLast().joined(separator: ",")
+        var cmd = "ssh -o BatchMode=yes"
+        if !via.isEmpty { cmd += " -J " + via }
+        return cmd + " -W %h:%p " + last
     }
 
     /// Expands a ProxyCommand's tokens the way ssh does: %h host, %p port, %r user, %% percent.

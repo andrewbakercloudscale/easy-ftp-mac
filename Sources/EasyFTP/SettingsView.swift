@@ -289,6 +289,7 @@ struct TransferSettings: View {
     @AppStorage(Pref.remoteDeleteToBin) private var deleteToBin = true
     @AppStorage(Pref.remoteDeleteBackupMB) private var backupMB = 2000
     @AppStorage(Pref.temporaryUploadNames) private var tempNames = true
+    @AppStorage(Pref.verifyChecksums) private var checksums = true
 
     var body: some View {
         Form {
@@ -299,6 +300,14 @@ struct TransferSettings: View {
                      ? "Files are written as .name.easyftp-xxxx.part and renamed only once complete and size-checked, so web servers, watchers and scripts never pick up a half-written file. A replaced file is kept aside until the new one is in place."
                      : "Files are written straight to their real names. Use this only for servers that refuse renames. A failed or cancelled upload leaves an incomplete file under the real name, and resume is off.")
                     .font(.caption).foregroundStyle(tempNames ? Color.secondary : Color.orange).fixedSize(horizontal: false, vertical: true)
+            }
+            Section("Checking") {
+                Toggle("Compare SHA-256 with the host after each transfer", isOn: $checksums)
+                    .onChange(of: checksums) { _, on in Task { await TransferQueue.shared.setVerifyChecksums(on) } }
+                Text(checksums
+                     ? "On SFTP and SCP hosts with sha256sum or shasum, the host hashes its copy and Easy FTP compares it with the Mac's, before the file is renamed into place. A mismatch removes the copy and replaces nothing. FTP and FTPS have no reliable hash command, so they are checked by size."
+                     : "Transfers are checked by size only. Hashing costs one extra read of the file on each side.")
+                    .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }
             Section("Double-click") {
                 Toggle("Double-clicking files uploads or downloads them", isOn: $doubleClickTransfers)

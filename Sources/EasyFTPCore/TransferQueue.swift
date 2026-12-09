@@ -19,6 +19,8 @@ public actor TransferQueue {
     /// Uploads are written as `.name.easyftp-xxxx.part` and renamed into place when complete,
     /// so nothing watching the folder picks up a half-written file. On by default.
     public var temporaryUploadNames = true
+    /// Compare SHA-256 with the server after each transfer, where the host can compute one.
+    public var verifyChecksums = true
 
     private var jobs: [UUID: TransferJob] = [:]
     private var order: [UUID] = []
@@ -86,6 +88,11 @@ public actor TransferQueue {
     public func setTemporaryUploadNames(_ on: Bool) {
         temporaryUploadNames = on
         Log.shared.info("queue", "Upload naming", ["temporaryNames": .plain(String(on))])
+    }
+
+    public func setVerifyChecksums(_ on: Bool) {
+        verifyChecksums = on
+        Log.shared.info("queue", "Checksum verification", ["sha256": .plain(String(on))])
     }
 
     public func snapshot() -> Snapshot { Snapshot(jobs: order.compactMap { jobs[$0] }, batches: batches) }
@@ -505,17 +512,18 @@ public actor TransferQueue {
         }
         let snapshot = j
         let useTemp = temporaryUploadNames
+        let useHash = verifyChecksums
         let root = downloadRoot(j.batchID)
         if j.direction == .download && root == nil {
             throw FTPError.invalidPath("This download no longer knows which folder it belongs in. Queue it again.")
         }
         let result = try await conn.run(token) { b, c in
             if snapshot.direction == .upload {
-                return try TransferEngine.upload(snapshot, backend: b, cancel: c, temporaryName: useTemp, progress: progress) { phase in
+                return try TransferEngine.upload(snapshot, backend: b, cancel: c, temporaryName: useTemp, verifyHash: useHash, progress: progress) { phase in
                     Task { [weak self] in await self?.setPhase(id, phase) }
                 }
             } else {
-                return try TransferEngine.download(snapshot, backend: b, root: root, cancel: c, progress: progress) { phase in
+                return try TransferEngine.download(snapshot, backend: b, root: root, cancel: c, verifyHash: useHash, progress: progress) { phase in
                     Task { [weak self] in await self?.setPhase(id, phase) }
                 }
             }

@@ -23,6 +23,8 @@ final class SSHBackend: RemoteBackend {
     private var sftp: OpaquePointer?
     private(set) var hostKey: HostKeyInfo?
     private var sftpAvailable = false
+    /// Set once the host has shown it cannot hash (no shell, no sha256sum/shasum).
+    private var hashUnavailable = false
 
     static let ioTimeoutMs: Int = 30_000
     static let chunk = 256 * 1024
@@ -40,7 +42,7 @@ final class SSHBackend: RemoteBackend {
         if isSCP {
             if target.scpOnly || !sftpAvailable { return [.read, .write] }
             // Legacy SCP cannot resume; SFTP supplies listing, stat, rename and delete.
-            return [.list, .stat, .read, .write, .mkdir, .rename, .remove, .safeCommit, .setTimes, .chmod]
+            return [.list, .stat, .read, .write, .mkdir, .rename, .remove, .safeCommit, .setTimes, .chmod, .verifyHash]
         }
         return Capabilities.all
     }
@@ -378,6 +380,54 @@ final class SSHBackend: RemoteBackend {
         a.permissions = UInt(special | mode)
         if cssh2_sftp_setstat(f, path, &a) != 0 { throw sftpError("change permissions on \(path)") }
         Log.shared.info("sftp", "Permissions changed", ["path": .sensitive(path), "mode": .plain(String(mode, radix: 8))])
+    }
+
+    // MARK: checksums
+
+    /// Runs `sha256sum` (falling back to `shasum -a 256`) on the host in an exec channel.
+    /// Any failure (restricted shell, no tool, odd output) gives nil, and the caller falls back
+    /// to the size check; after the first such failure the host is not asked again.
+    func remoteSHA256(_ path: String, size: Int64?, cancel: CancelToken) -> String? {
+        guard !hashUnavailable, !target.scpOnly, let s = session else { return nil }
+        let q = Self.shellQuote(path)
+        let cmd = "sha256sum -- \(q) 2>/dev/null || shasum -a 256 -- \(q) 2>/dev/null"
+        // Hashing reads the whole file on the host: allow 30 s plus 1 s per 25 MB.
+        let ms = Self.ioTimeoutMs + Int((size ?? 0) / 25_000_000) * 1000
+        libssh2_session_set_timeout(s, ms)
+        defer { libssh2_session_set_timeout(s, Self.ioTimeoutMs) }
+        guard let ch = cssh2_channel_open_session(s) else { hashUnavailable = true; return nil }
+        defer { libssh2_channel_free(ch) }
+        guard cssh2_channel_exec(ch, cmd) == 0 else { hashUnavailable = true; return nil }
+        var out = Data()
+        var buf = [CChar](repeating: 0, count: 4096)
+        while out.count < 16_384 {
+            if cancel.isCancelled { return nil }
+            let n = cssh2_channel_read(ch, &buf, buf.count)
+            if n <= 0 { break }
+            buf.withUnsafeBytes { out.append(contentsOf: $0.prefix(n)) }
+        }
+        libssh2_channel_wait_closed(ch)
+        let status = libssh2_channel_get_exit_status(ch)
+        guard status == 0, let text = String(data: out, encoding: .utf8), let hex = Self.parseDigest(text) else {
+            // Exit status 1 with output can still mean the file was unreadable, not the tool missing.
+            if status == 127 || out.isEmpty { hashUnavailable = true }
+            Log.shared.info("sftp", "No SHA-256 from the host", ["status": .plain(String(status))])
+            return nil
+        }
+        return hex
+    }
+
+    /// The digest from `sha256sum`/`shasum` output. A leading backslash marks an escaped file name.
+    static func parseDigest(_ text: String) -> String? {
+        var t = Substring(text.trimmingCharacters(in: .whitespacesAndNewlines))
+        if t.hasPrefix("\\") { t = t.dropFirst() }
+        let hex = t.prefix { !$0.isWhitespace }.lowercased()
+        guard hex.count == 64, hex.allSatisfy({ $0.isHexDigit }) else { return nil }
+        return hex
+    }
+
+    static func shellQuote(_ s: String) -> String {
+        "'" + s.replacingOccurrences(of: "'", with: "'\\''") + "'"
     }
 
     // MARK: legacy SCP

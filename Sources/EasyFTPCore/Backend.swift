@@ -83,14 +83,20 @@ public struct ConnectionTarget: Sendable {
             guard let r = cfg.resolve(alias) else {
                 throw FTPError.connectionFailed("The SSH alias '\(alias)' is not in ~/.ssh/config.")
             }
-            if r.proxyJump != nil && r.proxyCommand == nil {
-                throw FTPError.unsupported("The alias '\(alias)' uses ProxyJump, which Easy FTP does not support yet. Use a ProxyCommand instead.")
+            // ssh uses whichever of ProxyCommand and ProxyJump it reads first; a ProxyCommand
+            // here wins, and a ProxyJump becomes the equivalent `ssh -W` command.
+            var proxyTemplate = r.proxyCommand
+            if proxyTemplate == nil, let jump = r.proxyJump {
+                guard let pc = SSHConfig.proxyCommand(forJump: jump) else {
+                    throw FTPError.invalidPath("The alias '\(alias)' has a ProxyJump Easy FTP cannot use: each hop must be a plain host, user@host or host:port.")
+                }
+                proxyTemplate = pc
             }
             host = r.hostName
             if let rp = r.port { port = rp }
             if user.isEmpty { user = r.user ?? NSUserName() }
             if ids.isEmpty { ids = r.identityFiles }
-            if let pc = r.proxyCommand {
+            if let pc = proxyTemplate {
                 // The command runs under /bin/sh: never splice in a name that could break out of it.
                 guard SSHConfig.isSafeToken(host), SSHConfig.isSafeToken(user) else {
                     throw FTPError.invalidPath("The host or user name holds characters that are not allowed with a ProxyCommand.")
@@ -148,10 +154,15 @@ public protocol RemoteBackend: AnyObject {
     /// Sets the nine rwx bits of `path` (0o000...0o777). Special bits (setuid, setgid,
     /// sticky) are kept where the protocol can read them.
     func setPermissions(_ path: String, mode: UInt32) throws
+    /// The server's own SHA-256 of `path` (lowercase hex), or nil when it cannot compute one.
+    /// Only SSH can: it runs `sha256sum` (or `shasum -a 256`) on the host.
+    func remoteSHA256(_ path: String, size: Int64?, cancel: CancelToken) -> String?
     func close()
 }
 
 public extension RemoteBackend {
+    func remoteSHA256(_ path: String, size: Int64?, cancel: CancelToken) -> String? { nil }
+
     func setPermissions(_ path: String, mode: UInt32) throws {
         throw FTPError.unsupported("This server does not let Easy FTP change permissions.")
     }
