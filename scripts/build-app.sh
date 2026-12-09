@@ -67,5 +67,11 @@ if pgrep -x EasyFTP >/dev/null; then
 fi
 rm -rf "$DEST"
 ditto "$APP" "$DEST"
+# Re-register the fresh bundle so Launchpad / Apps and Spotlight find it straight away,
+# and only this copy: the one in build/ is an intermediate, not an app to launch.
+LSREG=/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister
+"$LSREG" -u "$APP" 2>/dev/null || true
+"$LSREG" -f "$DEST" 2>/dev/null || true
+mdimport "$DEST" 2>/dev/null || true
 echo "== installed: $DEST"
 [[ "${1:-}" == "--no-open" ]] || open "$DEST"
