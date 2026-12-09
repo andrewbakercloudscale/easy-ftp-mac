@@ -97,18 +97,51 @@ struct WorkspaceView: View {
     }
 
     private func divider(total: CGFloat, left: CGFloat) -> some View {
-        Rectangle()
-            .fill(Color.secondary.opacity(0.25))
-            .frame(width: 1)
-            .overlay(Rectangle().fill(Color.clear).frame(width: 9).contentShape(Rectangle())
-                .onHover { inside in if inside { NSCursor.resizeLeftRight.push() } else { NSCursor.pop() } }
-                .gesture(DragGesture(minimumDistance: 1).onChanged { v in
-                    if dragStart == nil { dragStart = left }
-                    let nl = max(Self.minPane, min(total - Self.minPane, (dragStart ?? left) + v.translation.width))
-                    ws.splitFraction = nl / total
-                }.onEnded { _ in dragStart = nil; app.saveTabs() })
-                .onTapGesture(count: 2) { ws.splitFraction = 0.5 })
-            .accessibilityLabel("Split divider")
+        SplitGrip(dragging: dragStart != nil)
+            .gesture(DragGesture(minimumDistance: 1, coordinateSpace: .global).onChanged { v in
+                if dragStart == nil { dragStart = left }
+                let nl = max(Self.minPane, min(total - Self.minPane, (dragStart ?? left) + v.translation.width))
+                ws.splitFraction = nl / total
+            }.onEnded { _ in dragStart = nil; app.saveTabs() })
+            .simultaneousGesture(TapGesture(count: 2).onEnded { withAnimation(.snappy) { ws.splitFraction = 0.5 }; app.saveTabs() })
+            .help("Drag to resize the panes. Double-click to split them evenly.")
+            .accessibilityLabel("Pane divider")
+            .accessibilityHint("Drag to resize the Mac and host panes")
+    }
+}
+
+/// The line between the two panes, with a grab handle in the middle so it reads as something
+/// you can drag. The hit area is wider than what is drawn.
+struct SplitGrip: View {
+    var dragging: Bool
+    @State private var hovering = false
+
+    var body: some View {
+        let active = hovering || dragging
+        ZStack {
+            Rectangle()
+                .fill(active ? Color.accentColor.opacity(0.7) : Color.secondary.opacity(0.25))
+                .frame(width: active ? 2 : 1)
+            RoundedRectangle(cornerRadius: 4)
+                .fill(active ? Color.accentColor : Color(nsColor: .controlBackgroundColor))
+                .overlay(RoundedRectangle(cornerRadius: 4)
+                    .strokeBorder(active ? Color.accentColor : Color.secondary.opacity(0.45), lineWidth: 1))
+                .overlay(VStack(spacing: 3) {
+                    ForEach(0..<3, id: \.self) { _ in
+                        Circle().fill(active ? Color.white : Color.secondary).frame(width: 3, height: 3)
+                    }
+                })
+                .frame(width: 10, height: 44)
+                .shadow(color: .black.opacity(0.15), radius: 1, y: 1)
+        }
+        .frame(width: 11)
+        .frame(maxHeight: .infinity)
+        .contentShape(Rectangle())
+        .onHover { inside in
+            hovering = inside
+            if inside { NSCursor.resizeLeftRight.push() } else { NSCursor.pop() }
+        }
+        .animation(.easeOut(duration: 0.12), value: active)
     }
 }
 

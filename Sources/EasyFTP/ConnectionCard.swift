@@ -36,7 +36,7 @@ struct ConnectionCard: View {
                             }
                             .padding(.top, 4)
                         }
-                        LazyVGrid(columns: [GridItem(.adaptive(minimum: 190), spacing: 10)], spacing: 10) {
+                        LazyVGrid(columns: [GridItem(.adaptive(minimum: 250), spacing: 10)], spacing: 10) {
                             ForEach(g.hosts) { p in ProfileTile(profile: p, ws: ws, chosen: $chosen) }
                         }
                     }
