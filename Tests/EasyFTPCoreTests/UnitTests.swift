@@ -24,6 +24,21 @@ final class UnitTests: XCTestCase {
         XCTAssertFalse(LocalPath.isInside(URL(fileURLWithPath: "/tmp/rootx"), root: root))
     }
 
+    /// A root that exists under a symlinked folder (/tmp is /private/tmp) and a child that does
+    /// not exist yet: the child is still inside, however either is spelled.
+    func testLocalInsideWhenChildMissing() throws {
+        let root = URL(fileURLWithPath: "/private/tmp/easyftp-inside-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let short = URL(fileURLWithPath: "/tmp/" + root.lastPathComponent)
+        for r in [root, short] {
+            for c in [root, short] {
+                XCTAssertTrue(LocalPath.isInside(c.appendingPathComponent("missing/deeper.txt"), root: r))
+                XCTAssertFalse(LocalPath.isInside(c.appendingPathComponent("../elsewhere"), root: r))
+            }
+        }
+    }
+
     func testNaturalSort() {
         XCTAssertEqual(["file10", "File2", "file1"].sorted(by: NaturalSort.less), ["file1", "File2", "file10"])
     }

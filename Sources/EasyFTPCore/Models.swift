@@ -421,9 +421,26 @@ public enum LocalPath {
     /// True when `child` is inside `root` after resolving "..", so a server-supplied name can
     /// never write outside the folder the user chose.
     public static func isInside(_ child: URL, root: URL) -> Bool {
-        let c = child.standardizedFileURL.resolvingSymlinksInPath().path
-        let r = root.standardizedFileURL.resolvingSymlinksInPath().path
+        let c = real(child), r = real(root)
         return c == r || c.hasPrefix(r.hasSuffix("/") ? r : r + "/")
+    }
+
+    /// The real path, with symlinks resolved as far as the path exists and the rest appended.
+    /// (`resolvingSymlinksInPath` drops /private from paths that exist but not from ones that
+    /// do not, so a missing file under /tmp looked outside its own folder.)
+    static func real(_ url: URL) -> String {
+        var head = url.standardizedFileURL.path
+        var tail: [String] = []
+        while head != "/" && !head.isEmpty {
+            if let p = realpath(head, nil) {
+                defer { free(p) }
+                let base = String(cString: p)
+                return tail.isEmpty ? base : (base as NSString).appendingPathComponent(tail.reversed().joined(separator: "/"))
+            }
+            tail.append((head as NSString).lastPathComponent)
+            head = (head as NSString).deletingLastPathComponent
+        }
+        return "/" + tail.reversed().joined(separator: "/")
     }
 }
 

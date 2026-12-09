@@ -167,8 +167,9 @@ struct MirrorReviewSheet: View {
             Image(systemName: toHost ? "arrow.right.circle.fill" : "arrow.left.circle.fill").font(.system(size: 28)).foregroundStyle(Color.accentColor)
             VStack(alignment: .leading, spacing: 4) {
                 Text("Review mirror \(plan.direction.title)").font(.title3.weight(.semibold))
-                Text("\(toHost ? "From" : "To") this Mac: \(plan.localRoot)").font(.callout.monospaced()).fixedSize(horizontal: false, vertical: true)
-                Text("\(toHost ? "To" : "From") \(review.hostName): \(plan.remoteRoot)").font(.callout.monospaced()).fixedSize(horizontal: false, vertical: true)
+                let mac = "this Mac: \(plan.localRoot)", host = "\(review.hostName): \(plan.remoteRoot)"
+                Text("From " + (toHost ? mac : host)).font(.callout.monospaced()).fixedSize(horizontal: false, vertical: true)
+                Text("To " + (toHost ? host : mac)).font(.callout.monospaced()).fixedSize(horizontal: false, vertical: true)
                 Text("\(plan.unchanged) file\(plan.unchanged == 1 ? "" : "s") already match. Nothing happens until you press Apply.")
                     .font(.callout).foregroundStyle(.secondary)
             }
