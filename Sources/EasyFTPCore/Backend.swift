@@ -1,0 +1,155 @@
+import Foundation
+
+/// A flag another thread can set to stop I/O promptly. Backends check it between chunks, and
+/// `onCancel` lets them break a blocking socket call (by shutting the socket down).
+public final class CancelToken: @unchecked Sendable {
+    private let lock = NSLock()
+    private var flag = false
+    private var handlers: [() -> Void] = []
+
+    public init() {}
+
+    public var isCancelled: Bool {
+        lock.lock(); defer { lock.unlock() }
+        return flag
+    }
+
+    public func cancel() {
+        lock.lock()
+        guard !flag else { lock.unlock(); return }
+        flag = true
+        let h = handlers
+        handlers = []
+        lock.unlock()
+        h.forEach { $0() }
+    }
+
+    public func onCancel(_ f: @escaping () -> Void) {
+        lock.lock()
+        if flag { lock.unlock(); f(); return }
+        handlers.append(f)
+        lock.unlock()
+    }
+
+    public func check() throws {
+        if isCancelled { throw FTPError.cancelled }
+    }
+}
+
+/// Where to connect, after profile and SSH alias are resolved.
+public struct ConnectionTarget: Sendable {
+    public var host: String
+    public var port: Int
+    public var username: String
+    public var protocolKind: ProtocolKind
+    public var auth: AuthMethod
+    /// Private keys to offer, in order.
+    public var identityFiles: [String]
+    /// A trusted ProxyCommand from the user's SSH alias, already expanded.
+    public var proxyCommand: String?
+    public var scpOnly: Bool
+    public var customCAPath: String?
+    public var profileID: UUID?
+    public var label: String
+
+    public var endpoint: String { "\(host):\(port)" }
+
+    public init(host: String, port: Int, username: String, protocolKind: ProtocolKind, auth: AuthMethod = .password,
+                identityFiles: [String] = [], proxyCommand: String? = nil, scpOnly: Bool = false,
+                customCAPath: String? = nil, profileID: UUID? = nil, label: String = "") {
+        self.host = host
+        self.port = port
+        self.username = username
+        self.protocolKind = protocolKind
+        self.auth = auth
+        self.identityFiles = identityFiles
+        self.proxyCommand = proxyCommand
+        self.scpOnly = scpOnly
+        self.customCAPath = customCAPath
+        self.profileID = profileID
+        self.label = label
+    }
+
+    /// Resolves a profile (and its SSH alias, if any) into a target.
+    public static func from(_ p: HostProfile, config: SSHConfig? = nil) throws -> ConnectionTarget {
+        var host = p.host, port = p.port, user = p.username
+        var ids: [String] = p.keyPath.map { [$0] } ?? []
+        var proxy: String?
+        if let alias = p.sshAlias, !alias.isEmpty, p.protocolKind.isSSH {
+            let cfg = config ?? SSHConfig()
+            guard let r = cfg.resolve(alias) else {
+                throw FTPError.connectionFailed("The SSH alias '\(alias)' is not in ~/.ssh/config.")
+            }
+            if r.proxyJump != nil && r.proxyCommand == nil {
+                throw FTPError.unsupported("The alias '\(alias)' uses ProxyJump, which Easy FTP does not support yet. Use a ProxyCommand instead.")
+            }
+            host = r.hostName
+            if let rp = r.port { port = rp }
+            if user.isEmpty { user = r.user ?? NSUserName() }
+            if ids.isEmpty { ids = r.identityFiles }
+            if let pc = r.proxyCommand { proxy = SSHConfig.expandProxy(pc, host: host, port: port, user: user) }
+        }
+        if user.isEmpty && p.protocolKind.isSSH { user = NSUserName() }
+        if ids.isEmpty && p.protocolKind.isSSH && p.auth == .publicKey {
+            ids = ["id_ed25519", "id_ecdsa", "id_rsa"].map { NSHomeDirectory() + "/.ssh/" + $0 }
+                .filter { FileManager.default.fileExists(atPath: $0) }
+        }
+        return ConnectionTarget(host: host, port: port, username: user, protocolKind: p.protocolKind, auth: p.auth,
+                                identityFiles: ids, proxyCommand: proxy, scpOnly: p.scpOnly,
+                                customCAPath: p.customCAPath, profileID: p.id, label: p.displayName)
+    }
+}
+
+/// Secrets for one connection attempt. Held in memory only for as long as the attempt.
+public struct Credentials: Sendable {
+    public var password: String?
+    public var passphrase: String?
+    public init(password: String? = nil, passphrase: String? = nil) {
+        self.password = password
+        self.passphrase = passphrase
+    }
+}
+
+/// The operations a protocol adapter offers. Blocking: every call runs on the owning
+/// `RemoteConnection`'s own thread, never the main thread, and never two at once.
+public protocol RemoteBackend: AnyObject {
+    var capabilities: Capabilities { get }
+    /// "SFTP", "SCP (legacy)", "FTPS (explicit TLS)"…, for the UI and logs.
+    var protocolDescription: String { get }
+
+    /// Network connection and handshake. SSH returns the server's host key for the caller to
+    /// verify before any credentials are sent; FTP(S) returns nil (TLS is validated in here).
+    func open(cancel: CancelToken) throws -> HostKeyInfo?
+    func authenticate(_ c: Credentials, cancel: CancelToken) throws
+    func home() throws -> String
+    func list(_ path: String, cancel: CancelToken) throws -> [DirectoryEntry]
+    /// Throws `.notFound` when nothing is there.
+    func stat(_ path: String) throws -> DirectoryEntry
+    /// Streams the file from `offset` into `sink`.
+    func read(_ path: String, offset: Int64, cancel: CancelToken, sink: (UnsafeRawBufferPointer) throws -> Void) throws
+    /// Streams from `source` (which returns 0 at end) into the file, starting at `offset`
+    /// (0 creates or truncates). `size` is the total the source will provide, when known.
+    func write(_ path: String, offset: Int64, size: Int64?, mtime: Date?, cancel: CancelToken,
+               source: (UnsafeMutableRawBufferPointer) throws -> Int) throws
+    func mkdir(_ path: String) throws
+    /// Fails if `to` exists on servers that refuse to overwrite; the engine handles that.
+    func rename(_ from: String, _ to: String) throws
+    func remove(_ path: String, isDirectory: Bool) throws
+    func setModified(_ path: String, date: Date) throws
+    func close()
+}
+
+public extension RemoteBackend {
+    func exists(_ path: String) throws -> DirectoryEntry? {
+        do { return try stat(path) } catch FTPError.notFound { return nil }
+    }
+}
+
+public enum BackendFactory {
+    public static func make(_ t: ConnectionTarget) -> RemoteBackend {
+        switch t.protocolKind {
+        case .sftp, .scp: return SSHBackend(target: t)
+        case .ftp, .ftpsExplicit, .ftpsImplicit: return CurlFTPBackend(target: t)
+        }
+    }
+}

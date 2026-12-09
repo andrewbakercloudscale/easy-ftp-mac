@@ -1,0 +1,12 @@
+# Disposable vsftpd for FTPS (explicit + implicit) and plain FTP tests.
+FROM alpine:3.20
+RUN apk add --no-cache vsftpd \
+ && adduser -D -s /bin/sh ftpuser && echo 'ftpuser:easyftp-test-pw' | chpasswd \
+ && mkdir -p /home/ftpuser/upload /var/run/vsftpd/empty && chown ftpuser:ftpuser /home/ftpuser/upload
+COPY certs/server.pem /etc/ssl/private/vsftpd.pem
+COPY certs/server.key /etc/ssl/private/vsftpd.key
+COPY certs/selfsigned.pem /etc/ssl/private/selfsigned.pem
+COPY certs/selfsigned.key /etc/ssl/private/selfsigned.key
+COPY vsftpd-*.conf /etc/vsftpd/
+COPY ftp-start.sh /ftp-start.sh
+CMD ["/bin/sh", "/ftp-start.sh"]

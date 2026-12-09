@@ -1,0 +1,9 @@
+.build/
+build/
+dist/
+.omc/
+*.zip
+Vendor/libssh2/lib/
+TestServers/certs/*.key
+TestServers/keys/
+.DS_Store

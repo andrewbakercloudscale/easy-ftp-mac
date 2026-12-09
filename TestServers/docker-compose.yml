@@ -1,0 +1,18 @@
+# Disposable servers for integration tests. Everything binds to 127.0.0.1 only.
+#   docker compose -f TestServers/docker-compose.yml up -d --build
+name: easyftp-test
+services:
+  sftp:
+    build: { context: ., dockerfile: Dockerfile.ssh, args: { SFTP: "yes" } }
+    ports: ["127.0.0.1:2222:22"]
+  scponly:
+    build: { context: ., dockerfile: Dockerfile.ssh, args: { SFTP: "no" } }
+    ports: ["127.0.0.1:2223:22"]
+  ftp:
+    build: { context: ., dockerfile: Dockerfile.ftp }
+    ports:
+      - "127.0.0.1:2121:2121"
+      - "127.0.0.1:2122:2122"
+      - "127.0.0.1:2123:2123"
+      - "127.0.0.1:2990:2990"
+      - "127.0.0.1:30000-30039:30000-30039"
