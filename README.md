@@ -48,6 +48,10 @@ It runs [install.sh](install.sh): downloads the latest release, checks its signa
   - Before each upload Easy FTP checks the host copy has not changed since you opened it, and asks before replacing someone else's change.
   - Hosts tagged PROD ask before editing starts. Files over 50 MB are refused.
   - **Permissions…** sets owner, group and everyone-else read, write and execute, or an octal value such as 644 (SFTP and FTP servers with SITE CHMOD).
+- **SSH tools** (SSH chip in the host header, or the Go menu; SFTP and SCP hosts):
+  - **Open in Terminal** (⌃⌘T): a Terminal window signed in to the host with macOS's own `ssh`, already in the folder open on the host. SSH aliases, keys and ProxyJump from `~/.ssh/config` apply; a password is asked for in the terminal. Any app that runs `.command` scripts (iTerm, for one) can be chosen in Settings → General. ⇧⌃⌘T opens the Mac folder instead.
+  - **Run Command** (⌃⌘E): keep commands with each host (restart a service, tail a log, check disk space) and run them with one click from the SSH menu. Output streams into a sheet, with the exit status, Copy and Stop. A command can run in the folder open on the host. Production hosts ask first. Commands run without a terminal, so anything that asks questions belongs in Open in Terminal.
+  - **Tunnels:** saved port forwards per host, started and stopped from a sheet or whenever a tab connects: a Mac port through the host (`-L`), a host port back to this Mac (`-R`) or a SOCKS proxy (`-D`). They run with macOS's `ssh`, listen on 127.0.0.1 only, check the host key against `~/.ssh/known_hosts`, and say in plain words why one stopped. A password or key passphrase is handed over once through a private `SSH_ASKPASS` file, never on a command line. The SSH chip shows how many are running; quitting Easy FTP stops them.
 - **Deleting on a host:**
   - Servers have no Bin. By default, what you delete is first downloaded to the macOS Bin, in a folder named after the host.
   - Nothing is deleted unless the copy is complete.
@@ -150,6 +154,7 @@ All of these can be changed in **Settings → Shortcuts**: click a shortcut and 
 | New folder / Rename / Copy path | ⇧⌘N / ⌥⌘R / ⌥⌘C |
 | Show hidden files | ⇧⌘. |
 | Folder Sync on or off | ⌥⌘S |
+| Open host / Mac folder in Terminal, Run command | ⌃⌘T / ⇧⌃⌘T, ⌃⌘E |
 | Icons / List / Columns / Gallery | ⌃⌘1–⌃⌘4 |
 | Show queue / Retry failed / Cancel all | ⌘J / ⌥⌘Y / ⌥⌘. |
 | Log / Permissions / Shortcut settings | ⌥⌘L / ⌥⌘P / ⌥⌘K |
@@ -179,7 +184,7 @@ SKIP_TESTS=1 bash scripts/build-app.sh --zip   # also writes dist/<zip> and dist
 
 ```bash
 bash TestServers/setup.sh            # generates a throwaway CA, certificates and SSH keys; starts Docker servers
-swift test                           # 108 tests: unit, security regressions, and live protocol round trips
+swift test                           # 123 tests: unit, security regressions, and live protocol round trips
 ```
 
 Testing uses these local Docker containers only; nothing is tested against real servers. They bind to 127.0.0.1 only:
@@ -213,6 +218,7 @@ Without the servers running, the integration tests are skipped, not failed.
 | `UnixModeTests`, `PermissionsIntegrationTests` | rwx and octal forms; chmod on SFTP and FTPS; SCP-only offers none |
 | `CloudStorageTests` | S3 and WebDAV end to end: Unicode and `+&=` names, ranged reads, multipart uploads, rename, refusing to remove a non-empty folder, wrong secrets; S3 addressing and region guessing; WebDAV reply parsing |
 | `ProxyJumpTests` | ProxyJump to `ssh -J/-W`, hostile hops refused, `ProxyJump none`, ProxyCommand precedence, and an SFTP session through the jump container |
+| `SSHToolsTests` | ssh command lines with hostile hosts, users and folders refused or quoted (the Terminal script is run through `/bin/sh` to prove it), tunnel specs and validation, commands streaming stdout and stderr with exit status, Stop within a second, SCP-only refusal, a password tunnel through the jump container via `SSH_ASKPASS`, and an unknown host key refused before any password is sent |
 | `MirrorPlanTests` | new, changed, extra and unchanged files; clock-skew tolerance; excludes; large-delete and missing-source guards; NFC and NFD names match |
 | `MirrorIntegrationTests` | mirroring both ways against the SFTP container: new, replaced and deleted files, Bin copies of what was replaced or deleted |
 | `FolderSyncTests` | which folders Folder Sync follows: below the base only, never `..` escapes |

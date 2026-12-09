@@ -196,6 +196,8 @@ struct GeneralSettings: View {
     @AppStorage(Pref.foldersFirst) private var foldersFirst = true
     @AppStorage(Pref.confirmDelete) private var confirmDelete = true
     @AppStorage(Pref.restoreTabs) private var restoreTabs = true
+    @AppStorage(Pref.terminalApp) private var terminalApp = ""
+    @State private var terminalApps: [URL] = []
 
     var body: some View {
         Form {
@@ -209,6 +211,16 @@ struct GeneralSettings: View {
                 Toggle("Restore tabs and folders at launch", isOn: $restoreTabs)
                 Text("Restored tabs stay disconnected until you connect; transfers are never replayed automatically.").font(.caption).foregroundStyle(.secondary)
             }
+            Section("Terminal") {
+                Picker("Open in Terminal uses", selection: $terminalApp) {
+                    Text("Terminal").tag("")
+                    ForEach(terminalApps.filter { !$0.path.hasSuffix("/Terminal.app") }, id: \.path) { u in
+                        Text(u.deletingPathExtension().lastPathComponent).tag(u.path)
+                    }
+                }
+                Text("SSH → Open in Terminal signs in with macOS’s own ssh, which checks ~/.ssh/known_hosts and asks for a password there if the host needs one. The apps listed are those that say they run .command scripts.")
+                    .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            }
             Section("Keyboard") {
                 LabeledContent("New tab / close tab", value: "⌘T / ⌘W")
                 LabeledContent("Next / previous tab", value: "⌘⇧] / ⌘⇧[")
@@ -218,6 +230,7 @@ struct GeneralSettings: View {
             }
         }
         .formStyle(.grouped)
+        .onAppear { terminalApps = AppModel.terminalApps() }
     }
 }
 

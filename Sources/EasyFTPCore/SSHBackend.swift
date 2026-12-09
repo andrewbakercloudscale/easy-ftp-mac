@@ -436,6 +436,66 @@ final class SSHBackend: RemoteBackend {
         return hex
     }
 
+    // MARK: commands
+
+    /// Runs `command` in an exec channel (no terminal, no stdin). Reads without blocking so
+    /// Cancel stops the wait at once; the caller then closes the connection, which ends the
+    /// channel on the host.
+    func execute(_ command: String, cancel: CancelToken, output: (Data) -> Void) throws -> CommandExit {
+        guard let s = session else { throw FTPError.connectionLost("Not connected.") }
+        if target.scpOnly { throw FTPError.unsupported("This host allows file copies only, not commands.") }
+        guard let ch = cssh2_channel_open_session(s) else {
+            throw FTPError.unsupported("The host would not open a channel for a command.")
+        }
+        // A command left running (Stop, or a lost connection) is not waited for: freeing its
+        // channel blocking would wait for the command to end. The caller closes the session.
+        var finished = false
+        defer {
+            if !finished { libssh2_session_set_blocking(s, 0) }
+            libssh2_channel_free(ch)
+            libssh2_session_set_blocking(s, 1)
+        }
+        guard cssh2_channel_exec(ch, command) == 0 else {
+            finished = true
+            throw FTPError.unsupported("The host refused to run commands for this account (it may allow file transfer only).")
+        }
+        libssh2_channel_send_eof(ch)
+        var buf = [CChar](repeating: 0, count: 32 * 1024)
+        libssh2_session_set_blocking(s, 0)
+        func drain(_ stderr: Bool) throws -> Int {
+            let n = stderr ? cssh2_channel_read_stderr(ch, &buf, buf.count) : cssh2_channel_read(ch, &buf, buf.count)
+            if n > 0 { buf.withUnsafeBytes { output(Data($0.prefix(n))) } }
+            else if n < 0 && n != Int(LIBSSH2_ERROR_EAGAIN) { throw sftpError("read the command's output") }
+            return n
+        }
+        while true {
+            try cancel.check()
+            let a = try drain(false)
+            let b = try drain(true)
+            if a <= 0 && b <= 0 {
+                if libssh2_channel_eof(ch) != 0 { break }
+                usleep(15_000)
+            }
+        }
+        while try drain(false) > 0 {}
+        while try drain(true) > 0 {}
+        libssh2_session_set_blocking(s, 1)
+        finished = true
+        libssh2_channel_close(ch)
+        libssh2_channel_wait_closed(ch)
+        var sig: UnsafeMutablePointer<CChar>?
+        var sigLen = 0
+        libssh2_channel_get_exit_signal(ch, &sig, &sigLen, nil, nil, nil, nil)
+        var signal: String?
+        if let sig {
+            signal = String(cString: sig)
+            libssh2_free(s, sig)
+        }
+        if signal?.isEmpty == true { signal = nil }
+        let status = libssh2_channel_get_exit_status(ch)
+        return CommandExit(status: signal == nil ? status : nil, signal: signal)
+    }
+
     /// The digest from `sha256sum`/`shasum` output. A leading backslash marks an escaped file name.
     static func parseDigest(_ text: String) -> String? {
         var t = Substring(text.trimmingCharacters(in: .whitespacesAndNewlines))

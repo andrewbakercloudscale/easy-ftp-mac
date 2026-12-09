@@ -154,6 +154,7 @@ struct PaneView: View {
             Spacer(minLength: 4)
             if isRemote && ws.state.isConnected {
                 if !compact {
+                    if ws.profile?.protocolKind.isSSH == true { SSHToolsMenu(ws: ws) }
                     MirrorMenu(ws: ws)
                     FolderSyncToggle(ws: ws, tint: tint)
                 }

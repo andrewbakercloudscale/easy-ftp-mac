@@ -139,6 +139,19 @@ struct AppCommands: Commands {
             Button("Mirror Host → Mac…") { if let ws = app.selected { app.mirror(ws, .toMac) } }
                 .disabled(!(app.selected?.state.isConnected ?? false))
             Divider()
+            Button("Open Host in Terminal") { if let ws = app.selected { app.openInTerminal(ws) } }
+                .shortcut(.openTerminal)
+                .disabled(!(app.selected?.profile?.protocolKind.isSSH ?? false))
+            Button("Open Mac Folder in Terminal") { if let ws = app.selected { app.openMacFolderInTerminal(ws) } }
+                .shortcut(.openMacTerminal)
+                .disabled(app.selected == nil)
+            Button("Run Command on Host…") { app.selected?.sshSheet = .commands }
+                .shortcut(.runCommand)
+                .disabled(!(app.selected?.profile.map { $0.protocolKind.isSSH && !$0.scpOnly } ?? false))
+            Button("Tunnels…") { app.selected?.sshSheet = .tunnels }
+                .shortcut(.tunnels)
+                .disabled(!(app.selected?.profile?.protocolKind.isSSH ?? false))
+            Divider()
             Button("Add / Remove Favourite") {
                 if let ws = app.selected { app.toggleFavorite(in: ws, side: ws.focused) }
             }
@@ -266,6 +279,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
 
     func applicationWillTerminate(_ notification: Notification) {
+        MainActor.assumeIsolated { TunnelManager.shared.stopAll() }
         AppDelegate.model?.saveTabs()
         let sem = DispatchSemaphore(value: 0)
         Task.detached {

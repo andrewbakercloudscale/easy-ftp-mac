@@ -46,6 +46,14 @@ public final class SessionSecrets: @unchecked Sendable {
         values["\(id):\(kind.rawValue)"] = v
     }
 
+    /// A password or passphrase for a profile: typed this run, else from the Keychain.
+    public func secret(_ id: UUID, _ kind: Keychain.Kind) -> String? {
+        get(id, kind) ?? Keychain.get(id, kind: kind)
+    }
+
+    /// Keeps a secret typed for something other than a connection (a tunnel's sign-in).
+    public func remember(_ v: String, _ id: UUID, _ kind: Keychain.Kind) { set(v, id, kind) }
+
     public func forget(_ id: UUID) {
         lock.lock(); defer { lock.unlock() }
         values = values.filter { !$0.key.hasPrefix(id.uuidString) }

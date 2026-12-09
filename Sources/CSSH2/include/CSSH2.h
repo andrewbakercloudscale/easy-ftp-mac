@@ -24,6 +24,7 @@ static inline int cssh2_sftp_close(LIBSSH2_SFTP_HANDLE *h) { return libssh2_sftp
 static inline LIBSSH2_CHANNEL *cssh2_channel_open_session(LIBSSH2_SESSION *s) { return libssh2_channel_open_ex(s, "session", sizeof("session") - 1, LIBSSH2_CHANNEL_WINDOW_DEFAULT, LIBSSH2_CHANNEL_PACKET_DEFAULT, NULL, 0); }
 static inline int cssh2_channel_exec(LIBSSH2_CHANNEL *c, const char *cmd) { return libssh2_channel_process_startup(c, "exec", sizeof("exec") - 1, cmd, (unsigned int)strlen(cmd)); }
 static inline ssize_t cssh2_channel_read(LIBSSH2_CHANNEL *c, char *buf, size_t n) { return libssh2_channel_read_ex(c, 0, buf, n); }
+static inline ssize_t cssh2_channel_read_stderr(LIBSSH2_CHANNEL *c, char *buf, size_t n) { return libssh2_channel_read_ex(c, SSH_EXTENDED_DATA_STDERR, buf, n); }
 static inline ssize_t cssh2_channel_write(LIBSSH2_CHANNEL *c, const char *buf, size_t n) { return libssh2_channel_write_ex(c, 0, buf, n); }
 static inline int cssh2_attr_is_dir(unsigned long perm) { return LIBSSH2_SFTP_S_ISDIR(perm); }
 static inline int cssh2_attr_is_link(unsigned long perm) { return LIBSSH2_SFTP_S_ISLNK(perm); }

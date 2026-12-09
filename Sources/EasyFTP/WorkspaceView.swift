@@ -97,6 +97,15 @@ struct WorkspaceView: View {
         .sheet(item: Binding(get: { ws.mirrorReview }, set: { ws.mirrorReview = $0 })) { r in
             MirrorReviewSheet(ws: ws, review: r).buttonStyle(.house)
         }
+        .sheet(item: Binding(get: { ws.sshSheet }, set: { ws.sshSheet = $0 })) { s in
+            Group {
+                switch s {
+                case .commands: CommandsSheet(ws: ws)
+                case .tunnels: TunnelsSheet(ws: ws)
+                }
+            }
+            .buttonStyle(.house)
+        }
     }
 
     private func divider(total: CGFloat, left: CGFloat) -> some View {

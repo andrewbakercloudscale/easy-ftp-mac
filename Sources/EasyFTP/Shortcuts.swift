@@ -17,12 +17,14 @@ enum ShortcutAction: String, CaseIterable, Identifiable {
     case viewIcons, viewList, viewColumns, viewGallery
     // Queue
     case toggleQueue, retryFailed, cancelAll
+    // SSH
+    case openTerminal, openMacTerminal, runCommand, tunnels
     // Windows and help
     case showLog, shareLogs, permissions, checkUpdates, settingsShortcuts
 
     var id: String { rawValue }
 
-    enum Group: String, CaseIterable { case tabs = "Tabs & Hosts", navigation = "Navigation", favourites = "Favourites", files = "Files", views = "Views", queue = "Transfers", app = "App & Help" }
+    enum Group: String, CaseIterable { case tabs = "Tabs & Hosts", navigation = "Navigation", favourites = "Favourites", files = "Files", views = "Views", queue = "Transfers", ssh = "SSH", app = "App & Help" }
 
     var group: Group {
         switch self {
@@ -33,6 +35,7 @@ enum ShortcutAction: String, CaseIterable, Identifiable {
         case .upload, .download, .deleteSelection, .newFolder, .rename, .copyPath, .toggleHidden: return .files
         case .viewIcons, .viewList, .viewColumns, .viewGallery: return .views
         case .toggleQueue, .retryFailed, .cancelAll: return .queue
+        case .openTerminal, .openMacTerminal, .runCommand, .tunnels: return .ssh
         case .showLog, .shareLogs, .permissions, .checkUpdates, .settingsShortcuts: return .app
         }
     }
@@ -75,6 +78,10 @@ enum ShortcutAction: String, CaseIterable, Identifiable {
         case .toggleQueue: "Show / Hide Queue"
         case .retryFailed: "Retry Failed Transfers"
         case .cancelAll: "Cancel All Transfers"
+        case .openTerminal: "Open Host in Terminal"
+        case .openMacTerminal: "Open Mac Folder in Terminal"
+        case .runCommand: "Run Command on Host…"
+        case .tunnels: "Tunnels…"
         case .showLog: "Show Log"
         case .shareLogs: "Share Diagnostic Logs…"
         case .permissions: "Grant Permissions…"
@@ -138,6 +145,10 @@ enum ShortcutAction: String, CaseIterable, Identifiable {
         case .toggleQueue: return k("j")
         case .retryFailed: return k("y", [.cmd, .opt])
         case .cancelAll: return k(".", [.cmd, .opt])
+        case .openTerminal: return k("t", [.cmd, .ctrl])
+        case .openMacTerminal: return k("t", [.cmd, .ctrl, .shift])
+        case .runCommand: return k("e", [.cmd, .ctrl])
+        case .tunnels: return nil
         case .showLog: return k("l", [.cmd, .opt])
         case .shareLogs: return nil
         case .permissions: return k("p", [.cmd, .opt])

@@ -209,7 +209,11 @@ final class AppModel {
     func save(_ p: HostProfile) {
         // The editor works on a copy made when it opened; favourites changed since then win.
         var p = p
-        if let stored = profiles.profile(p.id) { p.favorites = stored.favorites }
+        if let stored = profiles.profile(p.id) {
+            p.favorites = stored.favorites
+            p.tunnels = stored.tunnels
+            p.commands = stored.commands
+        }
         do {
             try profiles.upsert(p)
             reloadProfiles()

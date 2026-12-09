@@ -190,6 +190,10 @@ public struct HostProfile: Codable, Sendable, Identifiable, Hashable {
     public var favorites: [FavoriteFolder]?
     /// S3 only: the signing region, e.g. eu-west-1. Empty means us-east-1 (or "auto" for R2).
     public var region: String?
+    /// SSH only: port forwards run with the system's ssh (Tunnels…).
+    public var tunnels: [SSHTunnel]?
+    /// SSH only: commands kept for this host (Run Command…).
+    public var commands: [SavedCommand]?
 
     public init(id: UUID = UUID(), label: String = "", host: String = "", port: Int? = nil, username: String = "",
                 protocolKind: ProtocolKind = .sftp, auth: AuthMethod = .password, keyPath: String? = nil,

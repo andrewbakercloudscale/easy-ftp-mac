@@ -28,6 +28,10 @@ final class Workspace: Identifiable {
     var folderSync = false
     /// A mirror waiting for review.
     var mirrorReview: MirrorReview?
+    /// The SSH commands or tunnels sheet, when open.
+    var sshSheet: SSHSheet?
+    /// A saved command chosen from the SSH menu, run as soon as the commands sheet opens.
+    @ObservationIgnored var pendingCommand: SavedCommand?
     /// The pair of folders Folder Sync measures from: where both sides were when it was turned on.
     private(set) var syncBaseLocal: String?
     private(set) var syncBaseRemote: String?
@@ -88,6 +92,10 @@ final class Workspace: Identifiable {
                     self.syncBaseRemote = start
                 }
                 app.noteRecent(p)
+                // Sign-in was just approved, so tunnels marked to start with the host need no second Touch ID.
+                for t in (p.tunnels ?? []) where t.startOnConnect {
+                    Task { await TunnelManager.shared.start(t, profile: p, prompter: app.prompter, approved: true) }
+                }
             } catch {
                 guard self.connection === conn else { return }
                 self.connection = nil

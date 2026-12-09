@@ -165,11 +165,18 @@ public protocol RemoteBackend: AnyObject {
     /// The server's own SHA-256 of `path` (lowercase hex), or nil when it cannot compute one.
     /// Only SSH can: it runs `sha256sum` (or `shasum -a 256`) on the host.
     func remoteSHA256(_ path: String, size: Int64?, cancel: CancelToken) -> String?
+    /// Runs a shell command on the host without a terminal, passing each piece of output
+    /// (stdout and stderr, in arrival order) to `output` as it comes. Only SSH can.
+    func execute(_ command: String, cancel: CancelToken, output: (Data) -> Void) throws -> CommandExit
     func close()
 }
 
 public extension RemoteBackend {
     func remoteSHA256(_ path: String, size: Int64?, cancel: CancelToken) -> String? { nil }
+
+    func execute(_ command: String, cancel: CancelToken, output: (Data) -> Void) throws -> CommandExit {
+        throw FTPError.unsupported("Only SSH hosts can run commands.")
+    }
 
     func setPermissions(_ path: String, mode: UInt32) throws {
         throw FTPError.unsupported("This server does not let Easy FTP change permissions.")

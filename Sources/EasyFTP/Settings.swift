@@ -66,6 +66,8 @@ enum Pref {
     static let dazzleAlwaysAnimate = "dazzleAlwaysAnimate"
     /// The animated splash when the app opens.
     static let showSplash = "showSplash"
+    /// The app Open in Terminal uses (a path); empty means Terminal.
+    static let terminalApp = "terminalApp"
 
     static func registerDefaults() {
         UserDefaults.standard.register(defaults: [
