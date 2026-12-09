@@ -675,6 +675,36 @@ public actor TransferQueue {
 
     public var hasActiveWork: Bool { jobs.values.contains { !$0.state.isTerminal } }
 
+    public enum BatchResult: Equatable, Sendable {
+        case running
+        case completed
+        /// The first failure's title and detail, or why nothing finished.
+        case failed(String)
+    }
+
+    /// Where a batch stands: running while it is scanning or any job is unfinished.
+    /// A batch whose jobs were all cleared counts as failed.
+    public func result(of batch: UUID) -> BatchResult {
+        let js = jobs.values.filter { $0.batchID == batch }
+        if batches[batch]?.scanning == true || js.contains(where: { !$0.state.isTerminal }) { return .running }
+        if let err = batches[batch]?.scanError { return .failed(err) }
+        if let bad = js.first(where: { [.failed, .interrupted, .cancelled].contains($0.state) }) {
+            let why = [bad.errorTitle, bad.errorDetail].compactMap { $0 }.joined(separator: ": ")
+            return .failed(why.isEmpty ? bad.state.label : why)
+        }
+        return js.isEmpty ? .failed("Nothing was transferred.") : .completed
+    }
+
+    /// Waits for `batch` to finish, polling the queue. Cancelling the calling task stops the wait.
+    public func wait(for batch: UUID) async -> BatchResult {
+        while !Task.isCancelled {
+            let r = result(of: batch)
+            if r != .running { return r }
+            try? await Task.sleep(nanoseconds: 250_000_000)
+        }
+        return .failed("Cancelled.")
+    }
+
     public func activeCount(profile: UUID) -> Int {
         jobs.values.filter { $0.profile.id == profile && !$0.state.isTerminal }.count
     }

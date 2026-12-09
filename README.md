@@ -26,6 +26,12 @@ It is a Swift rewrite of Easy FTP (2016, Visual Basic 6), built for modern, encr
   - When a file already exists you choose Skip, Keep Both or Replace.
   - **Temporary names (on by default):** uploads are written as a hidden `.name.easyftp-xxxx.part` file and renamed only once complete and size-checked, so web servers, file watchers and import scripts never pick up a half-written file. A replaced file is kept aside until the new one is in place. Turn it off in Settings → Transfers → Uploading for servers that refuse renames.
   - Optional: double-click a file to upload or download it.
+  - **Drag to Finder:** drag files or folders from the host pane onto Finder or the Desktop. They download through the queue, then land where you dropped them.
+- **Editing on a host:**
+  - Right-click a host file → **Edit** (your default app) or **Edit With** (any app that opens it). Every save uploads it again, with a temporary name.
+  - Before each upload Easy FTP checks the host copy has not changed since you opened it, and asks before replacing someone else's change.
+  - Hosts tagged PROD ask before editing starts. Files over 50 MB are refused.
+  - **Permissions…** sets owner, group and everyone-else read, write and execute, or an octal value such as 644 (SFTP and FTP servers with SITE CHMOD).
 - **Deleting on a host:**
   - Servers have no Bin. By default, what you delete is first downloaded to the macOS Bin, in a folder named after the host.
   - Nothing is deleted unless the copy is complete.
@@ -148,7 +154,7 @@ SKIP_TESTS=1 bash scripts/build-app.sh --zip   # also writes dist/<zip> and dist
 
 ```bash
 bash TestServers/setup.sh            # generates a throwaway CA, certificates and SSH keys; starts Docker servers
-swift test                           # 69 tests: unit, security regressions, and live protocol round trips
+swift test                           # 77 tests: unit, security regressions, and live protocol round trips
 ```
 
 Testing uses these local Docker containers only; nothing is tested against real servers. They bind to 127.0.0.1 only:
@@ -167,7 +173,7 @@ Without the servers running, the integration tests are skipped, not failed.
 | Suite | Covers |
 |---|---|
 | `BackendIntegrationTests` | every protocol end to end, certificate refusal, changed and declined host keys, wrong password, permission errors |
-| `QueueIntegrationTests` | folder round trip with hash comparison, top-level-only uploads, conflict policies, cancel never leaving a final file, path-escape refusal |
+| `QueueIntegrationTests` | folder round trip with hash comparison, top-level-only uploads, conflict policies, cancel never leaving a final file, path-escape refusal, waiting on one batch (edit on save, drag out) |
 | `SecurityTests` | ProxyCommand injection, hostile file names (traversal, bidi, control characters), profile import sanitising, update feed and signature checks, log redaction |
 | `UnitTests` | paths, listing parsers, ssh_config resolution, redaction, version comparison |
 | `FavoritesTests` | per-host favourites: add, remove, rename, reorder, limits, unsafe paths, export and import sanitising |
@@ -176,6 +182,7 @@ Without the servers running, the integration tests are skipped, not failed.
 | `KeyBindingTests` | shortcut parsing, display, and shortcuts.json problems |
 | `LoginApprovalTests` | a refused Touch ID stops the connection before anything is sent |
 | `TemporaryNameTests` | uploads are written only under a hidden `.part` name and renamed; with the option off, straight to the real name; on by default |
+| `UnixModeTests`, `PermissionsIntegrationTests` | rwx and octal forms; chmod on SFTP and FTPS; SCP-only offers none |
 | `FolderSyncTests` | which folders Folder Sync follows: below the base only, never `..` escapes |
 
 ## Self-hosted updates

@@ -27,6 +27,7 @@ struct PaneView: View {
     @State private var quickLookURL: URL?
     @State private var quickLookURLs: [URL] = []
     @State private var nameSheet: NameSheet?
+    @State private var permissionsFor: PermissionsTarget?
     @State private var dropTargeted = false
     @State private var width: CGFloat = 600
     @State private var columnCache: [String: [DirectoryEntry]] = [:]
@@ -35,6 +36,11 @@ struct PaneView: View {
     @State private var hoverShown = false
     @AppStorage(Pref.doubleClickTransfers) private var doubleClickTransfers = false
     @FocusState private var gridFocused: Bool
+
+    struct PermissionsTarget: Identifiable {
+        let id = UUID()
+        let entries: [DirectoryEntry]
+    }
 
     struct NameSheet: Identifiable {
         enum Mode { case newFolder, rename(DirectoryEntry) }
@@ -84,6 +90,13 @@ struct PaneView: View {
         .onChange(of: pane.lastLoaded) { _, _ in columnCache[pane.path] = pane.entries }
         .quickLookPreview($quickLookURL, in: quickLookURLs)
         .sheet(item: $nameSheet) { sheet in nameSheetView(sheet).buttonStyle(.house) }
+        .sheet(item: $permissionsFor) { t in
+            HostPermissionsSheet(entries: t.entries, host: "\(ws.profile?.displayName ?? "Host"): \(pane.path)") { mode in
+                permissionsFor = nil
+                applyPermissions(mode, to: t.entries)
+            } onCancel: { permissionsFor = nil }
+            .buttonStyle(.house)
+        }
         .onReceive(NotificationCenter.default.publisher(for: .focusPath)) { n in
             if (n.object as? UUID) == ws.id && ws.focused == pane.side { pathFocused = true }
         }
@@ -494,6 +507,23 @@ struct PaneView: View {
             }
         }
         p.suggestedName = e.name
+        // Outside Easy FTP (Finder, the Desktop, other apps) the item arrives as a file:
+        // it is downloaded through the queue when dropped, then handed over.
+        if e.kind == .file || e.kind == .directory, ws.state.isConnected {
+            let type = e.isDirectory ? UTType.folder : (UTType(filenameExtension: (e.name as NSString).pathExtension) ?? .data)
+            let w = ws, a = app
+            p.registerFileRepresentation(forTypeIdentifier: type.identifier, fileOptions: [], visibility: .all) { done in
+                let progress = Progress(totalUnitCount: 1)
+                Task { @MainActor in
+                    do {
+                        let url = try await DragOut.fetch(e, from: w, app: a)
+                        done(url, false, nil)
+                    } catch { done(nil, false, error) }
+                    progress.completedUnitCount = 1
+                }
+                return progress
+            }
+        }
         return p
     }
 
@@ -577,6 +607,19 @@ struct PaneView: View {
         }
     }
 
+    private func applyPermissions(_ mode: UnixMode, to items: [DirectoryEntry]) {
+        guard let c = ws.connection else { return }
+        let paths = items.map(\.path)
+        Task {
+            do {
+                try await c.run { b, _ in for p in paths { try b.setPermissions(p, mode: mode.bits) } }
+                pane.flash("Permissions set to \(mode.octal) (\(mode.symbolic)) on \(paths.count == 1 ? RemotePath.name(paths[0]) : "\(paths.count) items").",
+                           seconds: 4, warning: false)
+            } catch { app.report(error, "Could not change permissions") }
+            pane.reload()
+        }
+    }
+
     private func delete(_ items: [DirectoryEntry]) {
         guard !items.isEmpty else { return }
         if isRemote {
@@ -655,6 +698,20 @@ struct PaneView: View {
                 .disabled(!ws.state.isConnected)
                 if items.count == 1, let e = items.first, !e.isDirectory {
                     Button { preview(e) } label: { Label("Preview (read-only copy)", systemImage: "eye") }
+                    if !e.targetIsDirectory {
+                        Button { RemoteEditor.shared.edit(e, in: ws, app: app) } label: { Label("Edit (uploads on save)", systemImage: "square.and.pencil") }
+                            .disabled(!ws.state.isConnected || !ws.capabilities.contains(.write))
+                        Menu {
+                            ForEach(RemoteEditor.editors(for: e.name), id: \.self) { appURL in
+                                Button { RemoteEditor.shared.edit(e, in: ws, app: app, with: appURL) } label: {
+                                    Label { Text(FileManager.default.displayName(atPath: appURL.path).replacingOccurrences(of: ".app", with: "")) } icon: {
+                                        Image(nsImage: NSWorkspace.shared.icon(forFile: appURL.path))
+                                    }
+                                }
+                            }
+                        } label: { Label("Edit With", systemImage: "app.badge") }
+                            .disabled(!ws.state.isConnected || !ws.capabilities.contains(.write))
+                    }
                 }
             } else {
                 Button { app.upload(ws, paths: items.map(\.path)) } label: {
@@ -670,6 +727,10 @@ struct PaneView: View {
             if items.count == 1, let e = items.first {
                 Button { nameSheet = NameSheet(mode: .rename(e), text: e.name) } label: { Label("Rename…", systemImage: "pencil") }
                     .disabled(isRemote && !ws.capabilities.contains(.rename))
+            }
+            if isRemote {
+                Button { permissionsFor = PermissionsTarget(entries: items) } label: { Label("Permissions…", systemImage: "lock.shield") }
+                    .disabled(!ws.state.isConnected || !ws.capabilities.contains(.chmod))
             }
             Button(role: .destructive) { delete(items) } label: {
                 Label(isRemote ? "Delete…  (⌃⌫)" : "Move to Trash  (⌃⌫)", systemImage: "trash")

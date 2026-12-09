@@ -135,6 +135,10 @@ final class AppModel {
         }
         restoreTabs()
         if workspaces.isEmpty { newTab() }
+        Task.detached(priority: .background) { @MainActor in
+            RemoteEditor.shared.cleanUp()
+            DragOut.cleanUp()
+        }
     }
 
     private func noteFinishedBatches(_ jobs: [TransferJob]) {
@@ -425,7 +429,8 @@ final class AppModel {
         guard let p = ws.profile, ws.state.isConnected, let c = ws.connection else {
             show(.warning, "Connect to a host first", "The right-hand pane is not connected."); return
         }
-        let sources = paths ?? ws.local.selectedEntries.map(\.path)
+        // Never re-upload a host item that was dragged back in through its own staging copy.
+        let sources = (paths ?? ws.local.selectedEntries.map(\.path)).filter { !DragOut.isStaged($0) }
         guard !sources.isEmpty else { show(.info, "Select files on the Mac side to upload"); return }
         let dest = remoteDir ?? ws.remote.path
         guard c.capabilities.contains(.write) else { show(.warning, "This connection cannot upload"); return }

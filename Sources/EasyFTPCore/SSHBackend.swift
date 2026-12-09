@@ -40,7 +40,7 @@ final class SSHBackend: RemoteBackend {
         if isSCP {
             if target.scpOnly || !sftpAvailable { return [.read, .write] }
             // Legacy SCP cannot resume; SFTP supplies listing, stat, rename and delete.
-            return [.list, .stat, .read, .write, .mkdir, .rename, .remove, .safeCommit, .setTimes]
+            return [.list, .stat, .read, .write, .mkdir, .rename, .remove, .safeCommit, .setTimes, .chmod]
         }
         return Capabilities.all
     }
@@ -363,6 +363,21 @@ final class SSHBackend: RemoteBackend {
         a.mtime = UInt(max(0, date.timeIntervalSince1970))
         a.atime = a.mtime
         if cssh2_sftp_setstat(f, path, &a) != 0 { throw sftpError("set the date on \(path)") }
+    }
+
+    func setPermissions(_ path: String, mode: UInt32) throws {
+        guard let f = sftp else { throw FTPError.unsupported("Changing permissions needs SFTP, and this server only offers SCP.") }
+        guard mode <= 0o777 else { throw FTPError.invalidPath("Permissions must be between 000 and 777.") }
+        var cur = LIBSSH2_SFTP_ATTRIBUTES()
+        var special: UInt32 = 0
+        if cssh2_sftp_stat(f, path, &cur) == 0, cur.flags & UInt(LIBSSH2_SFTP_ATTR_PERMISSIONS) != 0 {
+            special = UInt32(cur.permissions) & 0o7000
+        }
+        var a = LIBSSH2_SFTP_ATTRIBUTES()
+        a.flags = UInt(LIBSSH2_SFTP_ATTR_PERMISSIONS)
+        a.permissions = UInt(special | mode)
+        if cssh2_sftp_setstat(f, path, &a) != 0 { throw sftpError("change permissions on \(path)") }
+        Log.shared.info("sftp", "Permissions changed", ["path": .sensitive(path), "mode": .plain(String(mode, radix: 8))])
     }
 
     // MARK: legacy SCP

@@ -303,8 +303,10 @@ public struct Capabilities: OptionSet, Sendable, Codable, Hashable {
     public static let safeCommit = Capabilities(rawValue: 1 << 8)
     public static let verifyHash = Capabilities(rawValue: 1 << 9)
     public static let setTimes = Capabilities(rawValue: 1 << 10)
+    /// Unix permissions can be changed (SFTP setstat, FTP SITE CHMOD).
+    public static let chmod = Capabilities(rawValue: 1 << 11)
 
-    public static let all: Capabilities = [.list, .stat, .read, .write, .mkdir, .rename, .remove, .resume, .safeCommit, .setTimes]
+    public static let all: Capabilities = [.list, .stat, .read, .write, .mkdir, .rename, .remove, .resume, .safeCommit, .setTimes, .chmod]
 
     public var names: [String] {
         var n: [String] = []
@@ -317,6 +319,7 @@ public struct Capabilities: OptionSet, Sendable, Codable, Hashable {
         if contains(.resume) { n.append("resume") }
         if contains(.safeCommit) { n.append("safe replace") }
         if contains(.verifyHash) { n.append("hash verify") }
+        if contains(.chmod) { n.append("permissions") }
         return n
     }
 }

@@ -212,4 +212,37 @@ final class QueueIntegrationTests: XCTestCase {
         XCTAssertTrue(s.jobs.isEmpty)
         XCTAssertEqual(s.batches[batch]?.skippedLinks.count, 1)
     }
+
+    /// Edit-on-save and drag-to-Finder wait on one batch: its result must say done or why not.
+    func testBatchResultAndWait() async throws {
+        let q = TransferQueue(persist: false)
+        await q.configure(prompter: ScriptedPrompter(), resolver: ScriptedResolver(.replace)) { _ in }
+        let p = sftpProfile()
+        let file = tmp.appendingPathComponent("edited.txt")
+        try Data("v1".utf8).write(to: file)
+        let dir = "/home/tester/upload/wait-\(UUID().uuidString.prefix(6))"
+        let conn = RemoteConnection(target: try ConnectionTarget.from(p))
+        try await conn.connect(prompter: ScriptedPrompter())
+        defer { conn.close() }
+        try await conn.run { b, _ in try b.mkdir(dir) }
+
+        let up = await q.enqueueUpload(profile: p, localPaths: [file.path], remoteDir: dir, policy: .replace)
+        let r1 = await q.wait(for: up)
+        XCTAssertEqual(r1, .completed)
+
+        // A second save replaces the first without asking.
+        try Data("v2 longer".utf8).write(to: file)
+        let up2 = await q.enqueueUpload(profile: p, localPaths: [file.path], remoteDir: dir, policy: .replace)
+        let r2 = await q.wait(for: up2)
+        XCTAssertEqual(r2, .completed)
+        let st = try await conn.run { b, _ in try b.stat(RemotePath.join(dir, "edited.txt")) }
+        XCTAssertEqual(st.size, 9)
+
+        let missing = DirectoryEntry(name: "nope.bin", path: dir + "/nope.bin", kind: .file, size: 10)
+        let down = await q.enqueueDownload(profile: p, entries: [missing], localDir: tmp, policy: .replace)
+        let r3 = await q.wait(for: down)
+        guard case .failed = r3 else { return XCTFail("missing file reported \(r3)") }
+
+        try await conn.run { b, _ in try b.remove(RemotePath.join(dir, "edited.txt"), isDirectory: false); try b.remove(dir, isDirectory: true) }
+    }
 }

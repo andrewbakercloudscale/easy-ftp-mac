@@ -111,7 +111,7 @@ final class CurlFTPBackend: RemoteBackend {
     deinit { close(); errorBuffer.deallocate() }
 
     var capabilities: Capabilities {
-        [.list, .stat, .read, .write, .mkdir, .rename, .remove, .resume, .safeCommit]
+        [.list, .stat, .read, .write, .mkdir, .rename, .remove, .resume, .safeCommit, .chmod]
     }
 
     var protocolDescription: String {
@@ -385,6 +385,17 @@ final class CurlFTPBackend: RemoteBackend {
         do { try quote(["MFMT \(f.string(from: date)) \(path)"], action: "set the date on \(path)") } catch {
             Log.shared.debug("ftp", "Server did not accept MFMT; modification time not preserved")
         }
+    }
+
+    func setPermissions(_ path: String, mode: UInt32) throws {
+        guard mode <= 0o777 else { throw FTPError.invalidPath("Permissions must be between 000 and 777.") }
+        let octal = String(format: "%03o", mode)
+        do {
+            try quote(["SITE CHMOD \(octal) \(path)"], action: "change permissions on \(path)")
+        } catch FTPError.protocolError(let code, let message) where code == 500 || code == 502 || code == 504 {
+            throw FTPError.unsupported("This FTP server does not support SITE CHMOD (\(code) \(message)).")
+        }
+        Log.shared.info("ftp", "Permissions changed", ["path": .sensitive(path), "mode": .plain(octal)])
     }
 
     func close() {

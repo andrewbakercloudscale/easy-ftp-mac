@@ -145,10 +145,17 @@ public protocol RemoteBackend: AnyObject {
     func rename(_ from: String, _ to: String) throws
     func remove(_ path: String, isDirectory: Bool) throws
     func setModified(_ path: String, date: Date) throws
+    /// Sets the nine rwx bits of `path` (0o000...0o777). Special bits (setuid, setgid,
+    /// sticky) are kept where the protocol can read them.
+    func setPermissions(_ path: String, mode: UInt32) throws
     func close()
 }
 
 public extension RemoteBackend {
+    func setPermissions(_ path: String, mode: UInt32) throws {
+        throw FTPError.unsupported("This server does not let Easy FTP change permissions.")
+    }
+
     func exists(_ path: String) throws -> DirectoryEntry? {
         do { return try stat(path) } catch FTPError.notFound { return nil }
     }
