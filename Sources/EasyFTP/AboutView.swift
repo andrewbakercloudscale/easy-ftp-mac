@@ -46,7 +46,14 @@ struct AboutView: View {
                 }
                 .frame(width: 420, height: 120)
             }
-            Text("A Swift rewrite of Easy FTP for Windows (VB6, 2016) by Andrew Baker.\nNo telemetry. Passwords live in your Keychain.\n© 2026 CloudScale Consulting")
+            HStack(spacing: 18) {
+                Link("The story behind it", destination: URL(string: "https://andrewbaker.ninja/2026/12/09/cloudscale-easy-ftp-free-native-mac-sftp-ftps-client/")!)
+                Link("GitHub", destination: URL(string: "https://github.com/andrewbakercloudscale/easy-ftp-mac")!)
+                Link("andrewbaker.ninja", destination: URL(string: "https://andrewbaker.ninja/")!)
+            }
+            .buttonStyle(.link)
+            .font(.caption)
+            Text("By Andrew Baker. No telemetry. Passwords live in your Keychain.\n© 2026 CloudScale Consulting")
                 .font(.caption2).foregroundStyle(.secondary).multilineTextAlignment(.center)
                 .fixedSize(horizontal: false, vertical: true).frame(width: 420)
         }

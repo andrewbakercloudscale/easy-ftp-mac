@@ -1,9 +1,12 @@
 # CloudScale Easy FTP
 
-A native macOS file-transfer app: your Mac on the left, a server on the right, one workspace per tab.
-It is a Swift rewrite of Easy FTP (2016, Visual Basic 6), built for modern, encrypted protocols.
+Written and designed by [Andrew Baker](https://github.com/andrewbakercloudscale), Group Chief Information Officer at [Capitec Bank](https://www.capitecbank.co.za/). Blog: [andrewbaker.ninja](https://andrewbaker.ninja/). LinkedIn: [andrew-baker-ninja](https://www.linkedin.com/in/andrew-baker-ninja/).
 
-![Connected: Mac on the left, host on the right, favourite folders under each path bar, and the transfer queue](docs/screenshots/main.png)
+A free, native macOS file-transfer app for SFTP, SCP and FTPS: your Mac on the left, a server on the right, one workspace per tab, with safety on by default.
+
+**Read the story behind it:** [CloudScale Easy FTP: a free, native Mac SFTP and FTPS client](https://andrewbaker.ninja/2026/12/09/cloudscale-easy-ftp-free-native-mac-sftp-ftps-client/)
+
+![Dark mode: a UAT tab and a PROD tab, Mac on the left, host on the right, favourite folders under each path bar, Folder Sync on, and the transfer queue](docs/screenshots/hero.png)
 
 ## Features
 
@@ -93,6 +96,12 @@ After the first open, updates install themselves from inside the app (About → 
 |---|---|
 | ![Home: saved hosts with tags, sorting and Grant Permissions](docs/screenshots/home.png) | ![Host editor](docs/screenshots/editor.png) |
 | Home: saved hosts with tags and sorting. Nothing connects on a single click. | Host editor: connection, sign-in, colour and tag. |
+| ![Folder Sync: the host follows the Mac](docs/screenshots/folder-sync.png) | ![Folder Sync notice in the status bar](docs/screenshots/sync-notice.png) |
+| Folder Sync on: open photos on one side and the other side follows. | A folder missing on the other side is reported in that pane's status bar. |
+| ![Right-click: Edit, Edit With, Permissions](docs/screenshots/edit-menu.png) | ![Permissions for a host file](docs/screenshots/chmod.png) |
+| Right-click a host file: Edit (uploads on save), Edit With, Permissions. | Permissions: checkboxes or an octal value. |
+| ![PROD asks first](docs/screenshots/prod-confirm.png) | ![Light mode](docs/screenshots/main.png) |
+| Hosts tagged PROD ask before every connect. | Light mode. |
 | ![Icon view on the host](docs/screenshots/views.png) | ![Permissions in one place](docs/screenshots/permissions.png) |
 | List view on the Mac, Icons on the host (⌃⌘1–4 switch views). | Every macOS permission in one sheet. |
 | ![Folder upload: with or without subfolders](docs/screenshots/subfolders.png) | ![Remote delete with a copy to the Bin](docs/screenshots/delete.png) |
