@@ -207,7 +207,7 @@ struct SparkleBurst: View {
 }
 
 /// Repeatable randomness, so the sparkle pattern is the same every time.
-private struct SeededGenerator: RandomNumberGenerator {
+struct SeededGenerator: RandomNumberGenerator {
     var state: UInt64
     init(seed: UInt64) { state = seed == 0 ? 0x9E3779B97F4A7C15 : seed }
     mutating func next() -> UInt64 {
