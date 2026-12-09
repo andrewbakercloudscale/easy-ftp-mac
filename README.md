@@ -4,6 +4,14 @@ Written and designed by [Andrew Baker](https://github.com/andrewbakercloudscale)
 
 A free, native macOS file-transfer app for SFTP, SCP and FTPS: your Mac on the left, a server on the right, one workspace per tab, with safety on by default.
 
+**Install** (macOS 14+, Apple silicon), one line in Terminal:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/andrewbakercloudscale/easy-ftp-mac/main/install.sh | bash
+```
+
+It runs [install.sh](install.sh): downloads the latest release, checks its signature, installs it to Applications, clears the quarantine flag and opens it. Run it again any time to update.
+
 **Read the story behind it:** [CloudScale Easy FTP: a free, native Mac SFTP and FTPS client](https://andrewbaker.ninja/2026/12/09/cloudscale-easy-ftp-free-native-mac-sftp-ftps-client/)
 
 ![Dark mode: a UAT tab and a PROD tab, Mac on the left, host on the right, favourite folders under each path bar, Folder Sync on, and the transfer queue](docs/screenshots/hero.png)
@@ -77,6 +85,8 @@ A free, native macOS file-transfer app for SFTP, SCP and FTPS: your Mac on the l
 Requires macOS 14 or later on Apple silicon.
 
 ## Install
+
+The quickest way is the one-line installer above. To install by hand instead:
 
 1. Download `CloudScale-Easy-FTP-<version>.zip` from [Releases](https://github.com/andrewbakercloudscale/easy-ftp-mac/releases).
 2. Unzip it and move **CloudScale Easy FTP** to Applications.
