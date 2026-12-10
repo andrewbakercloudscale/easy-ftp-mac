@@ -46,6 +46,9 @@ extension AppModel {
             guard FileManager.default.createFile(atPath: url.path, contents: Data(script.utf8), attributes: [.posixPermissions: 0o700]) else {
                 throw FTPError.local("Could not write the Terminal script.")
             }
+            // Easy FTP quarantines files it writes (LSFileQuarantineEnabled), and Gatekeeper
+            // refuses to run a quarantined script. This one was written here, from the profile.
+            removexattr(url.path, "com.apple.quarantine", 0)
             let app = Self.terminalApp
             Log.shared.info("ssh", "Opening a terminal", ["profile": .sensitive(p.displayName), "app": .plain(app.lastPathComponent)])
             NSWorkspace.shared.open([url], withApplicationAt: app, configuration: NSWorkspace.OpenConfiguration()) { _, error in
@@ -240,7 +243,10 @@ final class TunnelManager {
     func isRunning(_ id: UUID) -> Bool { processes[id] != nil }
 
     func activeCount(profile: UUID) -> Int {
-        owners.filter { $0.value == profile && status[$0.key] == .up }.count
+        // Read `status` before filtering: with no tunnels the closure never runs, so a view
+        // would otherwise not observe `status` and miss the first tunnel coming up.
+        let current = status
+        return owners.filter { $0.value == profile && current[$0.key] == .up }.count
     }
 
     var runningCount: Int { processes.count }
@@ -429,6 +435,8 @@ struct SSHToolsMenu: View {
         .buttonStyle(.plain)
         .menuIndicator(.hidden)
         .fixedSize()
+        // A menu's label is drawn once; a new identity redraws it when the count changes.
+        .id(active)
         .help(active > 0 ? "Terminal, commands and tunnels. \(active) tunnel\(active == 1 ? "" : "s") running." : "Open a terminal on this host, run a saved command, or manage tunnels.")
         .accessibilityLabel("SSH tools")
     }
@@ -708,7 +716,7 @@ struct TunnelsSheet: View {
             }
             Spacer(minLength: 8)
             if running {
-                Button { manager.stop(t.id) } label: { Label("Stop", systemImage: "stop.fill") }
+                Button { manager.stop(t.id) } label: { Label("Stop", systemImage: "stop.fill").foregroundStyle(Color.primary) }
             } else {
                 Button {
                     guard let p = profile else { return }
@@ -717,10 +725,10 @@ struct TunnelsSheet: View {
                 .buttonStyle(.housePrimary)
                 .disabled(st == .starting)
             }
-            Button { isNew = false; editing = t } label: { Image(systemName: "pencil") }
+            Button { isNew = false; editing = t } label: { Image(systemName: "pencil").foregroundStyle(Color.primary) }
                 .help("Edit").accessibilityLabel("Edit \(t.displayName)")
                 .disabled(running || editing != nil)
-            Button { delete(t) } label: { Image(systemName: "trash") }
+            Button { delete(t) } label: { Image(systemName: "trash").foregroundStyle(Color.primary) }
                 .help("Delete").accessibilityLabel("Delete \(t.displayName)")
                 .disabled(running)
         }
