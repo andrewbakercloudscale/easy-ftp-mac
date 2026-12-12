@@ -43,16 +43,47 @@ enum AppearanceSync {
     }
 }
 
+/// Whether decorative motion should run: only while the app is frontmost and one of its windows
+/// is on screen. A drifting aurora behind a window nobody is looking at is pure wasted CPU.
+@MainActor @Observable
+final class MotionGate {
+    static let shared = MotionGate()
+    private(set) var live = true
+    private var observers: [NSObjectProtocol] = []
+
+    private init() {
+        let nc = NotificationCenter.default
+        let names: [Notification.Name] = [NSApplication.didBecomeActiveNotification, NSApplication.didResignActiveNotification,
+                                          NSApplication.didHideNotification, NSApplication.didUnhideNotification,
+                                          NSWindow.didChangeOcclusionStateNotification, NSWindow.didMiniaturizeNotification,
+                                          NSWindow.didDeminiaturizeNotification, NSWindow.willCloseNotification]
+        for n in names {
+            observers.append(nc.addObserver(forName: n, object: nil, queue: .main) { _ in
+                MainActor.assumeIsolated { MotionGate.shared.update() }
+            })
+        }
+        update()
+    }
+
+    func update() {
+        let visible = NSApp.windows.contains { $0.isVisible && !$0.isMiniaturized && $0.occlusionState.contains(.visible) }
+        let now = NSApp.isActive && !NSApp.isHidden && visible
+        if now != live { live = now }
+    }
+}
+
 /// Soft colour blobs drifting over near-black.
 struct AuroraBackground: View {
     @Environment(\.accessibilityReduceMotion) private var systemReduceMotion
     @AppStorage(Pref.dazzleAlwaysAnimate) private var alwaysAnimate = false
     private var reduceMotion: Bool { systemReduceMotion && !alwaysAnimate }
+    private var gate = MotionGate.shared
 
     var body: some View {
-        TimelineView(.animation(minimumInterval: 1.0 / 20, paused: reduceMotion)) { ctx in
+        // The blobs drift a few points a second, so 12 frames a second looks the same as 60.
+        TimelineView(.animation(minimumInterval: 1.0 / 12, paused: reduceMotion || !gate.live)) { ctx in
             let t = reduceMotion ? 0 : ctx.date.timeIntervalSinceReferenceDate
-            Canvas { g, size in
+            Canvas(opaque: true, rendersAsynchronously: true) { g, size in
                 g.fill(Path(CGRect(origin: .zero, size: size)), with: .color(Color(red: 0.03, green: 0.02, blue: 0.07)))
                 let blobs = Dazzle.palette.count
                 for i in 0..<blobs {
@@ -81,8 +112,10 @@ struct RainbowStroke: View {
     @AppStorage(Pref.dazzleAlwaysAnimate) private var alwaysAnimate = false
     private var reduceMotion: Bool { systemReduceMotion && !alwaysAnimate }
 
+    private var gate = MotionGate.shared
+
     var body: some View {
-        TimelineView(.animation(minimumInterval: 1.0 / 20, paused: reduceMotion)) { ctx in
+        TimelineView(.animation(minimumInterval: 1.0 / 15, paused: reduceMotion || !gate.live)) { ctx in
             let angle = reduceMotion ? 0 : ctx.date.timeIntervalSinceReferenceDate * 40
             RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
                 .strokeBorder(AngularGradient(colors: Dazzle.rainbow, center: .center, angle: .degrees(angle)), lineWidth: lineWidth)
@@ -102,9 +135,10 @@ struct DazzleProgressStyle: ProgressViewStyle {
         @Environment(\.accessibilityReduceMotion) private var systemReduceMotion
     @AppStorage(Pref.dazzleAlwaysAnimate) private var alwaysAnimate = false
     private var reduceMotion: Bool { systemReduceMotion && !alwaysAnimate }
+        private var gate = MotionGate.shared
 
         var body: some View {
-            TimelineView(.animation(minimumInterval: 1.0 / 30, paused: reduceMotion)) { ctx in
+            TimelineView(.animation(minimumInterval: 1.0 / 30, paused: reduceMotion || !gate.live)) { ctx in
                 let t = reduceMotion ? 0 : ctx.date.timeIntervalSinceReferenceDate
                 GeometryReader { geo in
                     let w = geo.size.width
