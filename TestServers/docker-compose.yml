@@ -31,7 +31,10 @@ services:
   webdav:
     # WebDAV over TLS with the test CA (rclone), user davuser.
     image: rclone/rclone:latest
-    command: ["serve", "webdav", "/data", "--addr", ":8080", "--user", "davuser", "--pass", "easyftp-test-pw",
-              "--cert", "/certs/server.pem", "--key", "/certs/server.key", "--dir-cache-time", "0s"]
+    # /upload is where the tests write; make it on every start so a fresh container works.
+    entrypoint: ["sh", "-c", "mkdir -p /data/upload && exec rclone serve webdav /data --addr :8080 --user davuser --pass easyftp-test-pw --cert /certs/server.pem --key /certs/server.key --dir-cache-time 1s"]
+    # A zero dir cache time left rclone spinning at ~110% CPU for days; 1s keeps
+    # listings fresh for the tests, and the CPU cap stops any runaway.
+    cpus: 0.5
     volumes: ["./certs:/certs:ro"]
     ports: ["127.0.0.1:2880:8080"]
