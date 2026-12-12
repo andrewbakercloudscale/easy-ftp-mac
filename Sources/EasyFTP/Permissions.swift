@@ -132,6 +132,9 @@ final class Permissions {
 
     private func finishLocalNetwork(_ ok: Bool) {
         guard state["localNetwork"] == .checking || state["localNetwork"] == .unknown else { return }
+        // The browse was only to raise the prompt; leaving it running keeps it busy all session.
+        browser?.cancel()
+        browser = nil
         UserDefaults.standard.set(ok, forKey: "perm.localNetwork.ok")
         state["localNetwork"] = ok ? .granted : .denied
         Log.shared.info("permissions", ok ? "Local network allowed" : "Local network denied")

@@ -8,6 +8,9 @@ import UniformTypeIdentifiers
 /// One file browser pane: heading, navigation bar, the file table and a status line. The host
 /// pane shows the connection card in the same space when it is not connected.
 struct PaneView: View {
+    /// Looked up once: the first `Host.current()` call can block on the network.
+    static let computerName = Host.current().localizedName ?? ""
+
     @Environment(AppModel.self) private var app
     let ws: Workspace
     @Bindable var pane: PaneModel
@@ -30,7 +33,6 @@ struct PaneView: View {
     @State private var permissionsFor: PermissionsTarget?
     @State private var dropTargeted = false
     @State private var width: CGFloat = 600
-    @State private var columnCache: [String: [DirectoryEntry]] = [:]
     @State private var renamingFavorite: FavoriteFolder?
     @State private var hoveredFavorite: UUID?
     @State private var hoverShown = false
@@ -87,7 +89,7 @@ struct PaneView: View {
         .onChange(of: pathFocused) { _, f in if f { ws.focused = pane.side } }
         .onChange(of: tableFocused) { _, f in if f { ws.focused = pane.side } }
         .onChange(of: gridFocused) { _, f in if f { ws.focused = pane.side } }
-        .onChange(of: pane.lastLoaded) { _, _ in columnCache[pane.path] = pane.entries }
+        .onChange(of: pane.lastLoaded) { _, _ in pane.cacheColumn(pane.path, pane.entries) }
         .quickLookPreview($quickLookURL, in: quickLookURLs)
         .sheet(item: $nameSheet) { sheet in nameSheetView(sheet).buttonStyle(.house) }
         .sheet(item: $permissionsFor) { t in
@@ -149,7 +151,7 @@ struct PaneView: View {
                 // "This Mac", not the computer's network name: screenshots and screen shares
                 // should not show it. The name is one hover away.
                 Text("This Mac").font(.system(size: 12, weight: .semibold)).lineLimit(1).foregroundStyle(.secondary)
-                    .help(Host.current().localizedName ?? "")
+                    .help(PaneView.computerName)
             }
             Spacer(minLength: 4)
             if isRemote && ws.state.isConnected {
@@ -654,10 +656,19 @@ struct PaneView: View {
                 a.addButton(withTitle: "Cancel")
                 guard a.runModal() == .alertFirstButtonReturn else { return }
             }
-            for e in items {
-                do { try FileManager.default.trashItem(at: URL(fileURLWithPath: e.path), resultingItemURL: nil) } catch { app.report(error, "Could not move \(e.name) to the Trash") }
+            // Moving many items, or items on a slow disk, must not stall the window.
+            let paths = items.map { ($0.path, $0.name) }
+            Task {
+                let failures: [(String, Error)] = await Task.detached(priority: .userInitiated) {
+                    var bad: [(String, Error)] = []
+                    for (path, name) in paths {
+                        do { try FileManager.default.trashItem(at: URL(fileURLWithPath: path), resultingItemURL: nil) } catch { bad.append((name, error)) }
+                    }
+                    return bad
+                }.value
+                for (name, error) in failures { app.report(error, "Could not move \(name) to the Trash") }
+                pane.reload()
             }
-            pane.reload()
         }
     }
 
@@ -1047,7 +1058,7 @@ extension PaneView {
 
     @ViewBuilder
     private func column(dir: String, highlighted: String?, isCurrent: Bool) -> some View {
-        let items: [DirectoryEntry]? = isCurrent ? pane.displayed : columnCache[dir].map { pane.arrange($0) }
+        let items: [DirectoryEntry]? = isCurrent ? pane.displayed : pane.columnLists[dir]
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 0) {
                 if let items {
@@ -1083,8 +1094,8 @@ extension PaneView {
             .padding(.vertical, 4)
         }
         .task(id: dir) {
-            guard !isCurrent, columnCache[dir] == nil, let lister = pane.lister else { return }
-            if let list = try? await lister(dir) { columnCache[dir] = list } else { columnCache[dir] = [] }
+            guard !isCurrent, pane.columnLists[dir] == nil, let lister = pane.lister else { return }
+            pane.cacheColumn(dir, (try? await lister(dir)) ?? [])
         }
     }
 

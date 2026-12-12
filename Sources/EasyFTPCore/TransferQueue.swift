@@ -11,6 +11,68 @@ public actor TransferQueue {
     public struct Snapshot: Sendable {
         public var jobs: [TransferJob]
         public var batches: [UUID: TransferBatch]
+        /// Kept as the queue changes, so the UI never has to count the jobs itself.
+        public var counts = QueueCounts()
+        /// Unfinished jobs per host profile.
+        public var activeByProfile: [UUID: Int] = [:]
+        /// Jobs that completed since the previous snapshot was delivered.
+        public var landed: [TransferJob] = []
+        /// Batches whose last job finished since the previous delivery; true when it went cleanly.
+        public var finishedBatches: [UUID: Bool] = [:]
+    }
+
+    public struct QueueCounts: Sendable, Equatable {
+        public var total = 0, running = 0, pending = 0, completed = 0, failed = 0, unfinished = 0
+        public init() {}
+        mutating func apply(_ s: JobState, _ sign: Int) {
+            total += sign
+            if s.isActive { running += sign }
+            if s == .pending { pending += sign }
+            if s == .completed { completed += sign }
+            if s == .failed || s == .interrupted { failed += sign }
+            if !s.isTerminal { unfinished += sign }
+        }
+    }
+
+    /// Indexes kept in step with `jobs` by add, update and drop, so scheduling and the
+    /// questions the UI asks cost the same with 10 jobs or 100,000.
+    private struct Books {
+        var counts = QueueCounts()
+        var batchTally: [UUID: BatchTally] = [:]
+        var pendingByHost: [UUID: Int] = [:]
+        var unfinishedByHost: [UUID: Int] = [:]
+        var children: [UUID: [UUID]] = [:]
+
+        mutating func added(_ j: TransferJob) {
+            tally(j, +1)
+            if let parent = j.dependsOn { children[parent, default: []].append(j.id) }
+        }
+
+        mutating func removed(_ j: TransferJob) {
+            tally(j, -1)
+            children[j.id] = nil
+            if batchTally[j.batchID]?.total == 0 { batchTally[j.batchID] = nil }
+        }
+
+        mutating func tally(_ j: TransferJob, _ sign: Int) {
+            let s = j.state
+            counts.apply(s, sign)
+            batchTally[j.batchID, default: BatchTally()].apply(s, sign)
+            if s == .pending { pendingByHost[j.profile.id, default: 0] += sign }
+            if !s.isTerminal { unfinishedByHost[j.profile.id, default: 0] += sign }
+        }
+    }
+
+    private struct BatchTally {
+        var total = 0, unfinished = 0, pending = 0, completed = 0, failed = 0, cancelled = 0
+        mutating func apply(_ s: JobState, _ sign: Int) {
+            total += sign
+            if !s.isTerminal { unfinished += sign }
+            if s == .pending { pending += sign }
+            if s == .completed { completed += sign }
+            if s == .failed || s == .interrupted { failed += sign }
+            if s == .cancelled { cancelled += sign }
+        }
     }
 
     public var perHost = 2
@@ -30,6 +92,12 @@ public actor TransferQueue {
     private var scanning: Set<UUID> = []
     private var localRoots: [UUID: URL] = [:]
     private var interruptedBySystem: Set<UUID> = []
+
+    private var books = Books()
+    /// Everything in `order` before this index is known not to be pending.
+    private var cursor = 0
+    private var landed: [TransferJob] = []
+    private var finishedBatches: [UUID: Bool] = [:]
 
     /// The folder a download batch was aimed at. Survives a restart through the saved plan,
     /// so a retried download is still held inside it.
@@ -62,6 +130,7 @@ public actor TransferQueue {
                 }
                 jobs[j.id] = j
                 order.append(j.id)
+                books.added(j)
             }
             for b in saved.batches { var c = b; c.scanning = false; batches[b.id] = c }
         }
@@ -95,7 +164,10 @@ public actor TransferQueue {
         Log.shared.info("queue", "Checksum verification", ["sha256": .plain(String(on))])
     }
 
-    public func snapshot() -> Snapshot { Snapshot(jobs: order.compactMap { jobs[$0] }, batches: batches) }
+    public func snapshot() -> Snapshot {
+        Snapshot(jobs: order.compactMap { jobs[$0] }, batches: batches, counts: books.counts,
+                 activeByProfile: books.unfinishedByHost.filter { $0.value > 0 }, landed: landed, finishedBatches: finishedBatches)
+    }
 
     // MARK: submission
 
@@ -156,7 +228,18 @@ public actor TransferQueue {
     private func add(_ j: TransferJob) {
         jobs[j.id] = j
         order.append(j.id)
+        books.added(j)
     }
+
+    /// Removes jobs and their bookkeeping; `order` is rebuilt by the caller.
+    private func drop(_ ids: Set<UUID>) {
+        for id in ids {
+            guard let j = jobs.removeValue(forKey: id) else { continue }
+            books.removed(j)
+        }
+        cursor = 0
+    }
+
 
     // MARK: scanning (folders), off the actor's hot path and bounded
 
@@ -244,7 +327,7 @@ public actor TransferQueue {
         if done {
             batches[batch]?.scanning = false
             batches[batch]?.scanError = error
-            let total = jobs.values.filter { $0.batchID == batch }.count
+            let total = books.batchTally[batch]?.total ?? 0
             Log.shared.info("queue", "Folder scan finished", ["jobs": .plain(String(total)), "skipped": .plain(String(batches[batch]?.skippedLinks.count ?? 0))])
             if let error { Log.shared.warning("queue", "Scan stopped early", ["reason": .plain(error)]) }
         }
@@ -304,8 +387,8 @@ public actor TransferQueue {
     }
 
     private func batchCancelled(_ id: UUID) -> Bool {
-        !jobs.values.contains { $0.batchID == id && !$0.state.isTerminal }
-            && jobs.values.contains { $0.batchID == id && $0.state == .cancelled }
+        guard let t = books.batchTally[id] else { return false }
+        return t.unfinished == 0 && t.cancelled > 0
     }
 
     // MARK: scheduling
@@ -316,9 +399,20 @@ public actor TransferQueue {
         var active = running.count
         var perHostCount: [UUID: Int] = [:]
         for id in running { if let j = jobs[id] { perHostCount[hostKey(j), default: 0] += 1 } }
-        for id in order {
-            guard active < global else { break }
-            guard let j = jobs[id], j.state == .pending else { continue }
+        // Start from the first job that may still be pending, and stop once every host with
+        // waiting work is at its limit: a 100,000-file queue is not rescanned per finished file.
+        let hostsWaiting = books.pendingByHost.values.filter { $0 > 0 }.count
+        var full: Set<UUID> = []
+        var i = cursor
+        var inPrefix = true
+        while i < order.count, active < global, full.count < hostsWaiting {
+            let id = order[i]
+            i += 1
+            guard let j = jobs[id], j.state == .pending else {
+                if inPrefix { cursor = i }
+                continue
+            }
+            inPrefix = false
             if let dep = j.dependsOn, let d = jobs[dep] {
                 if d.state == .failed || d.state == .cancelled || d.state == .skipped || d.state == .interrupted {
                     update(id) {
@@ -330,7 +424,7 @@ public actor TransferQueue {
                 if d.state != .completed { continue }
             }
             let host = hostKey(j)
-            guard perHostCount[host, default: 0] < perHost else { continue }
+            guard perHostCount[host, default: 0] < perHost else { full.insert(host); continue }
             perHostCount[host, default: 0] += 1
             active += 1
             start(id)
@@ -559,7 +653,7 @@ public actor TransferQueue {
         if let p = batches[j.batchID]?.policy, p != .ask { return ConflictDecision(rawValue: p.rawValue) ?? .skip }
         guard let resolver else { return .skip }
         update(j.id) { $0.state = .waitingForDecision }
-        let remaining = jobs.values.filter { $0.batchID == j.batchID && $0.state == .pending }.count
+        let remaining = books.batchTally[j.batchID]?.pending ?? 0
         let info = ConflictInfo(direction: j.direction, hostLabel: j.profile.displayName, sourcePath: j.sourcePath, destinationPath: j.destinationPath,
                                 sourceSize: j.sourceSize, sourceDate: j.sourceModified, destinationSize: existing.size, destinationDate: existing.date,
                                 destinationIsDirectory: existing.isDirectory, remaining: remaining)
@@ -607,29 +701,49 @@ public actor TransferQueue {
 
     private func update(_ id: UUID, _ f: (inout TransferJob) -> Void) {
         guard var j = jobs[id] else { return }
+        let before = j.state
         f(&j)
         jobs[id] = j
+        if j.state != before {
+            var old = j
+            old.state = before
+            books.tally(old, -1)
+            books.tally(j, +1)
+            if j.state == .pending { cursor = 0 }
+            if onChange != nil {
+                if j.state == .completed { landed.append(j) }
+                if !before.isTerminal, j.state.isTerminal, let t = books.batchTally[j.batchID], t.unfinished == 0 {
+                    finishedBatches[j.batchID] = t.completed > 0 && t.failed == 0
+                }
+            }
+        }
         notify()
     }
 
     // MARK: control
 
     public func cancel(_ id: UUID) {
+        cancelOne(id)
+        pump()
+    }
+
+    private func cancelOne(_ id: UUID) {
         guard let j = jobs[id] else { return }
         if let t = tokens[id] { t.cancel() } else if !j.state.isTerminal {
             update(id) { $0.state = .cancelled; $0.finished = Date() }
         }
         // Children that never started go with it.
-        for c in jobs.values where c.dependsOn == id && c.state == .pending { cancel(c.id) }
-        pump()
+        for c in books.children[id] ?? [] where jobs[c]?.state == .pending { cancelOne(c) }
     }
 
     public func cancelBatch(_ batch: UUID) {
-        for j in jobs.values where j.batchID == batch && !j.state.isTerminal { cancel(j.id) }
+        for j in jobs.values where j.batchID == batch && !j.state.isTerminal { cancelOne(j.id) }
+        pump()
     }
 
     public func cancelAll() {
-        for j in jobs.values where !j.state.isTerminal { cancel(j.id) }
+        for j in jobs.values where !j.state.isTerminal { cancelOne(j.id) }
+        pump()
     }
 
     /// Stops running work as "interrupted" (sleep, network loss), keeping resumable partials.
@@ -647,6 +761,13 @@ public actor TransferQueue {
     /// Puts failed, interrupted or cancelled jobs back in the queue under their original plan.
     public func retry(_ id: UUID) {
         guard let j = jobs[id], j.state.isTerminal, j.state != .completed else { return }
+        retryOne(id)
+        Log.shared.info("queue", "Retry requested", ["file": .sensitive(j.name)])
+        pump()
+    }
+
+    private func retryOne(_ id: UUID) {
+        guard let j = jobs[id], j.state.isTerminal, j.state != .completed else { return }
         update(id) {
             $0.state = .pending; $0.errorTitle = nil; $0.errorDetail = nil; $0.errorSuggestion = nil
             $0.note = $0.partialPath != nil ? "Will resume if the source is unchanged." : nil
@@ -654,18 +775,27 @@ public actor TransferQueue {
             if $0.partialPath == nil { $0.bytesDone = 0 }
         }
         // Children skipped because this folder failed get another chance too.
-        for c in jobs.values where c.dependsOn == id && (c.state == .skipped || c.state == .cancelled || c.state == .interrupted) { retry(c.id) }
-        Log.shared.info("queue", "Retry requested", ["file": .sensitive(j.name)])
-        pump()
+        for c in books.children[id] ?? [] {
+            guard let s = jobs[c]?.state, s == .skipped || s == .cancelled || s == .interrupted else { continue }
+            retryOne(c)
+        }
     }
 
     public func retryAllFailed() {
-        for j in jobs.values where [.failed, .interrupted].contains(j.state) { retry(j.id) }
+        let ids = order.filter { jobs[$0].map { $0.state == .failed || $0.state == .interrupted } ?? false }
+        for id in ids { retryOne(id) }
+        Log.shared.info("queue", "Retry requested", ["jobs": .plain(String(ids.count))])
+        pump()
     }
 
     public func clearFinished() {
-        let keep = order.filter { id in jobs[id].map { !$0.state.isTerminal || $0.state == .failed || $0.state == .interrupted } ?? false }
-        for id in order where !keep.contains(id) { jobs[id] = nil }
+        var gone: Set<UUID> = []
+        let keep = order.filter { id in
+            let k = jobs[id].map { !$0.state.isTerminal || $0.state == .failed || $0.state == .interrupted } ?? false
+            if !k { gone.insert(id) }
+            return k
+        }
+        drop(gone)
         order = keep
         let live = Set(jobs.values.map(\.batchID))
         batches = batches.filter { live.contains($0.key) }
@@ -675,13 +805,13 @@ public actor TransferQueue {
 
     public func remove(_ id: UUID) {
         guard let j = jobs[id], j.state.isTerminal else { return }
-        jobs[id] = nil
+        drop([id])
         order.removeAll { $0 == id }
         notify()
         scheduleSave()
     }
 
-    public var hasActiveWork: Bool { jobs.values.contains { !$0.state.isTerminal } }
+    public var hasActiveWork: Bool { books.counts.unfinished > 0 }
 
     public enum BatchResult: Equatable, Sendable {
         case running
@@ -693,8 +823,8 @@ public actor TransferQueue {
     /// Where a batch stands: running while it is scanning or any job is unfinished.
     /// A batch whose jobs were all cleared counts as failed.
     public func result(of batch: UUID) -> BatchResult {
+        if batches[batch]?.scanning == true || (books.batchTally[batch]?.unfinished ?? 0) > 0 { return .running }
         let js = jobs.values.filter { $0.batchID == batch }
-        if batches[batch]?.scanning == true || js.contains(where: { !$0.state.isTerminal }) { return .running }
         if let err = batches[batch]?.scanError { return .failed(err) }
         if let bad = js.first(where: { [.failed, .interrupted, .cancelled].contains($0.state) }) {
             let why = [bad.errorTitle, bad.errorDetail].compactMap { $0 }.joined(separator: ": ")
@@ -714,7 +844,7 @@ public actor TransferQueue {
     }
 
     public func activeCount(profile: UUID) -> Int {
-        jobs.values.filter { $0.profile.id == profile && !$0.state.isTerminal }.count
+        books.unfinishedByHost[profile] ?? 0
     }
 
     // MARK: notifications and persistence
@@ -730,14 +860,19 @@ public actor TransferQueue {
 
     private func deliver() {
         notifyScheduled = false
-        onChange?(snapshot())
+        let snap = snapshot()
+        landed = []
+        finishedBatches = [:]
+        onChange?(snap)
     }
 
     private func scheduleSave() {
         guard persist, !saveScheduled else { return }
         saveScheduled = true
         Task {
-            try? await Task.sleep(nanoseconds: 1_000_000_000)
+            // A big batch finishes files many times a second; writing the record every few
+            // seconds is plenty, and quitting saves straight away.
+            try? await Task.sleep(nanoseconds: 5_000_000_000)
             self.save()
         }
     }
@@ -749,7 +884,8 @@ public actor TransferQueue {
         let list = order.suffix(2000).compactMap { jobs[$0] }
         let ids = Set(list.map(\.batchID))
         do {
-            try JSONStore.save(SavedState(jobs: list, batches: batches.values.filter { ids.contains($0.id) }), to: AppPaths.queue, schema: Self.schema)
+            try JSONStore.save(SavedState(jobs: list, batches: batches.values.filter { ids.contains($0.id) }), to: AppPaths.queue,
+                               schema: Self.schema, compact: true)
         } catch {
             Log.shared.error("queue", "Could not save the queue", error: error)
         }

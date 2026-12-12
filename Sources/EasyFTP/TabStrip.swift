@@ -64,7 +64,7 @@ struct TabItem: View {
     @State private var renaming = false
     @State private var newName = ""
 
-    private var jobs: Int { ws.profile.map { p in app.jobs.filter { $0.profile.id == p.id && !$0.state.isTerminal }.count } ?? 0 }
+    private var jobs: Int { ws.profile.map { app.activeByProfile[$0.id] ?? 0 } ?? 0 }
 
     var body: some View {
         HStack(spacing: 6) {

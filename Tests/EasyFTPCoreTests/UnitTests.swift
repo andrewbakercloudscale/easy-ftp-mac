@@ -108,6 +108,17 @@ final class UnitTests: XCTestCase {
         XCTAssertTrue(e.exportLine(redactor: Redactor(includeSensitive: true)).contains("andrew.example.com"))
     }
 
+    func testRedactionScrubsLongestValueFirstInOnePass() {
+        let r = Redactor()
+        let short = r.token("/home/pi", kind: "path")
+        let long = r.token("/home/pi/a+b (1)", kind: "path")
+        let out = r.scrub("copied /home/pi/a+b (1) into /home/pi, then /home/pi again")
+        XCTAssertEqual(out, "copied \(long) into \(short), then \(short) again")
+        XCTAssertEqual(r.scrub("nothing sensitive"), "nothing sensitive")
+        _ = r.token("added.later.example", kind: "host")
+        XCTAssertFalse(r.scrub("now added.later.example").contains("added.later.example"))
+    }
+
     func testProfileExportHasNoSecrets() throws {
         var p = HostProfile(label: "x", host: "h", username: "u", keyPath: "/Users/me/.ssh/id")
         p.customCAPath = "/x/ca.pem"

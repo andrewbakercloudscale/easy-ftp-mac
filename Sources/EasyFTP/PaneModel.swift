@@ -41,12 +41,20 @@ final class PaneModel {
     var path: String
     var back: [String] = []
     var forward: [String] = []
-    var entries: [DirectoryEntry] = [] { didSet { rebuild() } }
-    var filter = "" { didSet { rebuild() } }
-    var sortKey: SortKey = .name { didSet { rebuild() } }
-    var ascending = true { didSet { rebuild() } }
-    var showHidden = UserDefaults.standard.bool(forKey: Pref.showHidden) { didSet { rebuild() } }
-    var foldersFirst = UserDefaults.standard.bool(forKey: Pref.foldersFirst) { didSet { rebuild() } }
+    var entries: [DirectoryEntry] = [] { didSet { if !settingListing { resort() } } }
+    // A change of filter only re-filters the sorted listing; a change of order re-sorts it once.
+    var filter = "" { didSet { if filter != oldValue { refilter() } } }
+    var sortKey: SortKey = .name { didSet { if sortKey != oldValue { arrangementChanged() } } }
+    var ascending = true { didSet { if ascending != oldValue { arrangementChanged() } } }
+    var showHidden = UserDefaults.standard.bool(forKey: Pref.showHidden) { didSet { if showHidden != oldValue { arrangementChanged() } } }
+    var foldersFirst = UserDefaults.standard.bool(forKey: Pref.foldersFirst) { didSet { if foldersFirst != oldValue { arrangementChanged() } } }
+    /// The listing with the hidden-file rule and sort applied, before the filter.
+    @ObservationIgnored private var sorted: [DirectoryEntry] = []
+    @ObservationIgnored private var settingListing = false
+    /// Folders the column view has listed, already arranged, and the raw listings behind them.
+    private(set) var columnLists: [String: [DirectoryEntry]] = [:]
+    @ObservationIgnored private var columnRaw: [String: [DirectoryEntry]] = [:]
+    private static let columnCacheLimit = 40
     var selection: Set<String> = []
     var viewMode: ViewMode { didSet { UserDefaults.standard.set(viewMode.rawValue, forKey: "viewMode.\(side.rawValue)") } }
     /// The last item clicked, for shift-click ranges in the icon and gallery views.
@@ -107,27 +115,63 @@ final class PaneModel {
         return "\(dirs) folders, \(files) files" + (hidden > 0 ? " · \(hidden) hidden" : "")
     }
 
-    func rebuild() {
-        displayed = arrange(entries, applyFilter: true)
-        selection = selection.intersection(Set(displayed.map(\.id)))
+    /// How a listing is ordered: everything except the filter. Sendable, so a big folder can
+    /// be sorted off the main thread.
+    struct Arrangement: Equatable, Sendable {
+        var showHidden: Bool
+        var foldersFirst: Bool
+        var sortKey: SortKey
+        var ascending: Bool
     }
 
-    /// Hidden-file rule, optional filter and the current sort, for any listing (the column view
-    /// arranges its parent folders the same way as the current one).
-    func arrange(_ input: [DirectoryEntry], applyFilter: Bool = false) -> [DirectoryEntry] {
-        var list = input
-        if !showHidden { list = list.filter { !$0.isHidden } }
-        let f = applyFilter ? filter.trimmingCharacters(in: .whitespaces) : ""
+    var arrangement: Arrangement { Arrangement(showHidden: showHidden, foldersFirst: foldersFirst, sortKey: sortKey, ascending: ascending) }
+
+    /// Re-sorts and re-filters the listing.
+    func rebuild() { resort() }
+
+    private func resort() {
+        sorted = Self.arrange(entries, arrangement)
+        refilter()
+    }
+
+    private func refilter() {
+        let f = filter.trimmingCharacters(in: .whitespaces)
+        var list = sorted
         if !f.isEmpty {
             if f.contains("*") || f.contains("?") {
-                list = list.filter { fnmatch(f.lowercased(), $0.name.lowercased(), 0) == 0 }
+                let pattern = f.lowercased()
+                list = list.filter { fnmatch(pattern, $0.name.lowercased(), 0) == 0 }
             } else {
                 list = list.filter { $0.name.localizedCaseInsensitiveContains(f) }
             }
         }
-        let asc = ascending
-        let key = sortKey
-        let ff = foldersFirst
+        displayed = list
+        if !selection.isEmpty { selection = selection.intersection(Set(list.map(\.id))) }
+    }
+
+    private func arrangementChanged() {
+        resort()
+        let a = arrangement
+        columnLists = columnRaw.mapValues { Self.arrange($0, a) }
+    }
+
+    /// Keeps a folder's listing for the column view, arranged the same way as the current one.
+    func cacheColumn(_ dir: String, _ raw: [DirectoryEntry]) {
+        if columnRaw[dir] == nil, columnRaw.count >= Self.columnCacheLimit {
+            columnRaw.removeAll()
+            columnLists.removeAll()
+        }
+        columnRaw[dir] = raw
+        columnLists[dir] = Self.arrange(raw, arrangement)
+    }
+
+    /// Hidden-file rule and the sort, for any listing.
+    nonisolated static func arrange(_ input: [DirectoryEntry], _ arrangement: Arrangement) -> [DirectoryEntry] {
+        var list = input
+        if !arrangement.showHidden { list = list.filter { !$0.isHidden } }
+        let asc = arrangement.ascending
+        let key = arrangement.sortKey
+        let ff = arrangement.foldersFirst
         list.sort { a, b in
             if ff {
                 let ad = a.isDirectory || a.targetIsDirectory, bd = b.isDirectory || b.targetIsDirectory
@@ -211,11 +255,18 @@ final class PaneModel {
         let target = path
         loading = true
         error = nil
+        let arrangement = self.arrangement
+        let previous = (entries, arrangement)
         loadTask = Task { [weak self] in
             do {
                 let list = try await lister(target)
+                // Sorting a big folder (and spotting an unchanged one, as a download batch reloads
+                // its destination often) happens off the main thread.
+                let sorted: [DirectoryEntry]? = await Task.detached(priority: .userInitiated) {
+                    list == previous.0 && arrangement == previous.1 ? nil : PaneModel.arrange(list, arrangement)
+                }.value
                 guard let self, !Task.isCancelled, self.path == target else { return }
-                self.entries = list
+                if let sorted { self.setListing(list, sorted: sorted, arrangement: arrangement) }
                 self.loading = false
                 self.lastLoaded = Date()
             } catch {
@@ -227,6 +278,18 @@ final class PaneModel {
                 self.entries = []
                 Log.shared.warning("browse", "Could not list folder", ["side": .plain(self.side.rawValue), "path": .sensitive(target), "reason": .plain(e.detail)])
             }
+        }
+    }
+
+    private func setListing(_ list: [DirectoryEntry], sorted: [DirectoryEntry], arrangement a: Arrangement) {
+        settingListing = true
+        entries = list
+        settingListing = false
+        if a == arrangement {
+            self.sorted = sorted
+            refilter()
+        } else {
+            resort()
         }
     }
 

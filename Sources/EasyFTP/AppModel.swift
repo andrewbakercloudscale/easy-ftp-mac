@@ -110,7 +110,9 @@ final class AppModel {
     /// Bumped when a batch this session watched finishes cleanly; the Be Dazzled theme
     /// celebrates it with a sparkle burst.
     var celebrations = 0
-    @ObservationIgnored private var activeBatches: Set<UUID> = []
+    var queueCounts = TransferQueue.QueueCounts()
+    /// Unfinished transfers per host profile.
+    var activeByProfile: [UUID: Int] = [:]
 
     @ObservationIgnored let prompter = UIPrompter()
     @ObservationIgnored private var bannerTask: Task<Void, Never>?
@@ -120,14 +122,10 @@ final class AppModel {
         AppModel.current = self
         prompter.app = self
         let p = prompter
-        Task {
+        // Off the main thread: first use of the queue reads its saved record from disk.
+        Task.detached(priority: .userInitiated) {
             await TransferQueue.shared.configure(prompter: p, resolver: p) { snap in
-                Task { @MainActor [weak self] in
-                    self?.refreshPanesAfter(snap.jobs)
-                    self?.noteFinishedBatches(snap.jobs)
-                    self?.jobs = snap.jobs
-                    self?.batches = snap.batches
-                }
+                Task { @MainActor in AppModel.current?.apply(snap) }
             }
             await TransferQueue.shared.setLimits(perHost: UserDefaults.standard.integer(forKey: Pref.perHost),
                                                  global: UserDefaults.standard.integer(forKey: Pref.globalLimit))
@@ -142,20 +140,20 @@ final class AppModel {
         }
     }
 
-    private func noteFinishedBatches(_ jobs: [TransferJob]) {
-        let byBatch = Dictionary(grouping: jobs, by: \.batchID)
-        for (id, js) in byBatch {
-            if js.contains(where: { !$0.state.isTerminal }) { activeBatches.insert(id); continue }
-            guard activeBatches.remove(id) != nil else { continue }
-            if js.contains(where: { $0.state == .completed }), !js.contains(where: { $0.state == .failed }) { celebrations += 1 }
-        }
+    /// The queue sends what changed (counts, newly finished files and batches) with each
+    /// snapshot, so nothing here walks the whole job list.
+    private func apply(_ snap: TransferQueue.Snapshot) {
+        refreshPanesAfter(snap.landed)
+        celebrations += snap.finishedBatches.values.filter { $0 }.count
+        jobs = snap.jobs
+        batches = snap.batches
+        if queueCounts != snap.counts { queueCounts = snap.counts }
+        if activeByProfile != snap.activeByProfile { activeByProfile = snap.activeByProfile }
     }
 
     /// Reloads a pane whose folder just received a file, so finished transfers show up
     /// without pressing Refresh.
-    private func refreshPanesAfter(_ new: [TransferJob]) {
-        let before = Dictionary(jobs.map { ($0.id, $0.state) }, uniquingKeysWith: { a, _ in a })
-        let landed = new.filter { $0.state == .completed && before[$0.id] != nil && before[$0.id] != .completed }
+    private func refreshPanesAfter(_ landed: [TransferJob]) {
         guard !landed.isEmpty else { return }
         for ws in workspaces {
             guard let pid = ws.profile?.id else { continue }
@@ -544,10 +542,10 @@ final class AppModel {
         return ok
     }
 
-    var runningCount: Int { jobs.filter { $0.state.isActive }.count }
-    var pendingCount: Int { jobs.filter { $0.state == .pending }.count }
-    var completedCount: Int { jobs.filter { $0.state == .completed }.count }
-    var failedCount: Int { jobs.filter { $0.state == .failed || $0.state == .interrupted }.count }
+    var runningCount: Int { queueCounts.running }
+    var pendingCount: Int { queueCounts.pending }
+    var completedCount: Int { queueCounts.completed }
+    var failedCount: Int { queueCounts.failed }
 
     // MARK: updates
 

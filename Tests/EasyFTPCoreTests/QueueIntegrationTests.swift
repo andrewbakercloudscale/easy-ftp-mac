@@ -44,12 +44,50 @@ final class QueueIntegrationTests: XCTestCase {
         while Date() < deadline {
             let s = await q.snapshot()
             let scanning = s.batches.values.contains { $0.scanning }
-            if !scanning, !s.jobs.isEmpty, s.jobs.allSatisfy({ $0.state.isTerminal }) { return s.jobs }
+            if !scanning, !s.jobs.isEmpty, s.jobs.allSatisfy({ $0.state.isTerminal }) {
+                assertCounts(s)
+                return s.jobs
+            }
             try await Task.sleep(nanoseconds: 100_000_000)
         }
         let s = await q.snapshot()
         XCTFail("queue did not finish: \(s.jobs.map { "\($0.name):\($0.state)" })")
         return s.jobs
+    }
+
+    /// The queue's running tallies must always agree with its job list.
+    func assertCounts(_ s: TransferQueue.Snapshot, file: StaticString = #filePath, line: UInt = #line) {
+        let j = s.jobs
+        XCTAssertEqual(s.counts.total, j.count, file: file, line: line)
+        XCTAssertEqual(s.counts.pending, j.filter { $0.state == .pending }.count, file: file, line: line)
+        XCTAssertEqual(s.counts.running, j.filter { $0.state.isActive }.count, file: file, line: line)
+        XCTAssertEqual(s.counts.completed, j.filter { $0.state == .completed }.count, file: file, line: line)
+        XCTAssertEqual(s.counts.failed, j.filter { $0.state == .failed || $0.state == .interrupted }.count, file: file, line: line)
+        XCTAssertEqual(s.counts.unfinished, j.filter { !$0.state.isTerminal }.count, file: file, line: line)
+        let byProfile = Dictionary(grouping: j.filter { !$0.state.isTerminal }, by: \.profile.id).mapValues(\.count)
+        XCTAssertEqual(s.activeByProfile, byProfile, file: file, line: line)
+    }
+
+    /// Cancelling a very large queue must not take time proportional to its size squared.
+    func testCancelAllOnLargeQueueIsQuick() async throws {
+        let root = tmp.appendingPathComponent("many")
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        for i in 0..<20_000 { FileManager.default.createFile(atPath: root.appendingPathComponent("f\(i).txt").path, contents: nil) }
+        let q = TransferQueue(persist: false)
+        await q.setLimits(perHost: 1, global: 1)
+        await q.enqueueUpload(profile: sftpProfile(), localPaths: [root.path], remoteDir: "/upload/many-\(UUID().uuidString.prefix(6))")
+        let deadline = Date().addingTimeInterval(60)
+        while await q.snapshot().batches.values.contains(where: \.scanning), Date() < deadline { try await Task.sleep(nanoseconds: 50_000_000) }
+        let queued = await q.snapshot().jobs.count
+        XCTAssertEqual(queued, 20_001)
+        let started = Date()
+        await q.cancelAll()
+        let took = Date().timeIntervalSince(started)
+        XCTAssertLessThan(took, 3, "Cancel All on 20,000 jobs took \(took)s")
+        let jobs = try await waitIdle(q)
+        // Whatever the folder job managed before the cancel, none of the files may have been sent.
+        XCTAssertTrue(jobs.allSatisfy(\.state.isTerminal))
+        XCTAssertLessThanOrEqual(jobs.filter { $0.state == .completed }.count, 1)
     }
 
     func makeTree() throws -> URL {

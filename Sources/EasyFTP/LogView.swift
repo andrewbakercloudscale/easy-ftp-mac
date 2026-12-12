@@ -5,19 +5,73 @@ import SwiftUI
 @MainActor
 @Observable
 final class LogModel {
-    var entries: [LogEntry] = []
+    private(set) var entries: [LogEntry] = []
+    /// The entries that pass the level, area and search filters; kept up to date as lines
+    /// arrive rather than recomputed on every redraw.
+    private(set) var filtered: [LogEntry] = []
+    private(set) var categories: [String] = ["All"]
+    /// Bumped each time new lines are added, for following the end of the log.
+    private(set) var revision = 0
+    var minLevel: LogLevel = .info { didSet { if minLevel != oldValue { refilter() } } }
+    var category = "All" { didSet { if category != oldValue { refilter() } } }
+    var search = "" { didSet { if search != oldValue { refilter() } } }
     @ObservationIgnored private var observer: UUID?
+    @ObservationIgnored private var inbox: [LogEntry] = []
+    @ObservationIgnored private var flushScheduled = false
+    /// Each entry's rendered line, made once, for searching.
+    @ObservationIgnored private var lines: [UInt64: String] = [:]
 
     func start() {
         entries = Log.shared.snapshot()
+        lines = [:]
+        categories = ["All"] + Set(entries.map(\.category)).sorted()
+        refilter()
         guard observer == nil else { return }
         observer = Log.shared.observe { e in
-            Task { @MainActor [weak self] in
-                guard let self else { return }
-                self.entries.append(e)
-                if self.entries.count > Log.ringSize { self.entries.removeFirst(self.entries.count - Log.ringSize) }
-            }
+            Task { @MainActor [weak self] in self?.receive(e) }
         }
+    }
+
+    /// A busy transfer logs many lines a second; they are added to the window in batches.
+    private func receive(_ e: LogEntry) {
+        inbox.append(e)
+        guard !flushScheduled else { return }
+        flushScheduled = true
+        Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .milliseconds(250))
+            self?.flush()
+        }
+    }
+
+    private func flush() {
+        flushScheduled = false
+        guard !inbox.isEmpty else { return }
+        let new = inbox
+        inbox = []
+        entries.append(contentsOf: new)
+        if entries.count > Log.ringSize {
+            let gone = entries.prefix(entries.count - Log.ringSize)
+            for e in gone { lines[e.id] = nil }
+            entries.removeFirst(gone.count)
+            // The filtered list is in the same order, so what fell off is at its front.
+            let first = entries.first?.id ?? .max
+            if let cut = filtered.firstIndex(where: { $0.id >= first }) { filtered.removeFirst(cut) } else { filtered.removeAll() }
+        }
+        let known = Set(categories)
+        let fresh = Set(new.map(\.category)).subtracting(known)
+        if !fresh.isEmpty { categories = ["All"] + known.subtracting(["All"]).union(fresh).sorted() }
+        filtered.append(contentsOf: new.filter(matches))
+        revision += 1
+    }
+
+    private func refilter() { filtered = entries.filter(matches) }
+
+    private func matches(_ e: LogEntry) -> Bool {
+        guard e.level >= minLevel, category == "All" || e.category == category else { return false }
+        if search.isEmpty { return true }
+        let line: String
+        if let l = lines[e.id] { line = l } else { line = e.line; lines[e.id] = line }
+        return line.localizedCaseInsensitiveContains(search)
     }
 
     func stop() {
@@ -29,21 +83,12 @@ final class LogModel {
 /// The log window: live, filterable by level, category and text, with export and sharing.
 struct LogView: View {
     @State private var model = LogModel()
-    @State private var minLevel: LogLevel = .info
-    @State private var category = "All"
-    @State private var search = ""
     @State private var includeSensitive = false
     @State private var follow = true
     @State private var shareAnchor: NSView?
 
-    private var filtered: [LogEntry] {
-        model.entries.filter { e in
-            e.level >= minLevel && (category == "All" || e.category == category)
-                && (search.isEmpty || e.line.localizedCaseInsensitiveContains(search))
-        }
-    }
-
-    private var categories: [String] { ["All"] + Array(Set(model.entries.map(\.category))).sorted() }
+    private var filtered: [LogEntry] { model.filtered }
+    private var search: String { model.search }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -65,7 +110,7 @@ struct LogView: View {
                         .padding(.vertical, 4)
                     }
                     .background(Color(nsColor: .textBackgroundColor))
-                    .onChange(of: model.entries.count) { _, _ in
+                    .onChange(of: model.revision) { _, _ in
                         if follow, let last = filtered.last { withAnimation(.easeOut(duration: 0.15)) { proxy.scrollTo(last.id, anchor: .bottom) } }
                     }
                     .onAppear { if let last = filtered.last { proxy.scrollTo(last.id, anchor: .bottom) } }
@@ -81,25 +126,25 @@ struct LogView: View {
 
     private var toolbar: some View {
         HStack(spacing: 12) {
-            Picker("Level", selection: $minLevel) {
+            Picker("Level", selection: $model.minLevel) {
                 ForEach(LogLevel.allCases) { Text($0.title).tag($0) }
             }
             .labelsHidden()
             .controlSize(.large)
             .fixedSize()
             .help("Show this level and above")
-            Picker("Area", selection: $category) {
-                ForEach(categories, id: \.self) { Text($0 == "All" ? "All areas" : $0).tag($0) }
+            Picker("Area", selection: $model.category) {
+                ForEach(model.categories, id: \.self) { Text($0 == "All" ? "All areas" : $0).tag($0) }
             }
             .labelsHidden()
             .controlSize(.large)
             .fixedSize()
             HouseFieldBody { HStack(spacing: 6) {
                 Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
-                TextField("Search log", text: $search, prompt: Text(""))
+                TextField("Search log", text: $model.search, prompt: Text(""))
                 .housePlaceholder("Search log", show: search.isEmpty, inset: 0).textFieldStyle(.plain)
                 if !search.isEmpty {
-                    Button { search = "" } label: { Image(systemName: "xmark.circle.fill").foregroundStyle(.tertiary) }.buttonStyle(.plain)
+                    Button { model.search = "" } label: { Image(systemName: "xmark.circle.fill").foregroundStyle(.tertiary) }.buttonStyle(.plain)
                 }
             } }
             .frame(minWidth: 160, maxWidth: 280)

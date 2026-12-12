@@ -47,10 +47,11 @@ public enum JSONStore {
         }
     }
 
-    public static func save<T: Codable>(_ items: T, to url: URL, schema: Int) throws {
+    /// `compact` skips the pretty printing for large, machine-only files such as the queue.
+    public static func save<T: Codable>(_ items: T, to url: URL, schema: Int, compact: Bool = false) throws {
         let e = JSONEncoder()
         e.dateEncodingStrategy = .iso8601
-        e.outputFormatting = [.prettyPrinted, .sortedKeys]
+        e.outputFormatting = compact ? [] : [.prettyPrinted, .sortedKeys]
         let data = try e.encode(Envelope(schema: schema, saved: Date(), items: items))
         try data.write(to: url, options: [.atomic])
         try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: url.path)

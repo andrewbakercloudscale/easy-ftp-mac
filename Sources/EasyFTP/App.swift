@@ -248,7 +248,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
     func windowShouldClose(_ sender: NSWindow) -> Bool {
         guard let model = AppDelegate.model else { return true }
-        let active = model.jobs.filter { !$0.state.isTerminal }.count
+        let active = model.queueCounts.unfinished
         if active > 0 {
             let a = NSAlert()
             a.messageText = "Close Easy FTP's window?"
@@ -266,7 +266,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         // An open sheet (host editor, permissions) must not block Quit or an update's relaunch.
         for w in NSApp.windows { if let sheet = w.attachedSheet { w.endSheet(sheet) } }
         guard let model = AppDelegate.model else { return .terminateNow }
-        let active = model.jobs.filter { !$0.state.isTerminal }.count
+        let active = model.queueCounts.unfinished
         if active > 0 {
             let a = NSAlert()
             a.messageText = "Quit while \(active) transfer\(active == 1 ? " is" : "s are") running?"

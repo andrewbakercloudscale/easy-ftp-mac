@@ -40,8 +40,17 @@ enum Diagnostics {
         return entries.map { $0.exportLine(redactor: r) }.joined(separator: "\n")
     }
 
+    /// Builds the zip off the main thread (reading and redacting a big log takes a while).
+    @MainActor
+    static func exportBundle(includeSensitive: Bool) async throws -> URL {
+        let summary = systemSummary()
+        return try await Task.detached(priority: .userInitiated) {
+            try writeBundle(includeSensitive: includeSensitive, summary: summary)
+        }.value
+    }
+
     /// Writes a zip to ~/Downloads and returns it.
-    static func exportBundle(includeSensitive: Bool) throws -> URL {
+    nonisolated static func writeBundle(includeSensitive: Bool, summary: String) throws -> URL {
         let stamp = ISO8601DateFormatter().string(from: Date()).replacingOccurrences(of: ":", with: "-")
         let work = FileManager.default.temporaryDirectory.appendingPathComponent("EasyFTP-Diagnostics-\(stamp)")
         try FileManager.default.createDirectory(at: work, withIntermediateDirectories: true)
@@ -53,14 +62,14 @@ enum Diagnostics {
         Redaction: \(includeSensitive ? "OFF — host names, user names and paths are included" : "ON — host names, user names and paths are replaced by tokens like <host#a1b2c3>")
         Passwords, passphrases and sign-in prompts are never logged.
 
-        \(systemSummary())
+        \(summary)
 
         ---- log (\(entries.count) entries, oldest first) ----
 
         """
         try (header + render(entries, includeSensitive: includeSensitive)).write(to: work.appendingPathComponent("easyftp-log.txt"), atomically: true, encoding: .utf8)
         let jobs = (try? Data(contentsOf: AppPaths.queue)).map { _ in "queue.json present" } ?? "no saved queue"
-        try "\(systemSummary())\n\(jobs)\n".write(to: work.appendingPathComponent("system.txt"), atomically: true, encoding: .utf8)
+        try "\(summary)\n\(jobs)\n".write(to: work.appendingPathComponent("system.txt"), atomically: true, encoding: .utf8)
         let downloads = FileManager.default.urls(for: .downloadsDirectory, in: .userDomainMask).first ?? FileManager.default.temporaryDirectory
         let zip = downloads.appendingPathComponent("EasyFTP-Diagnostics-\(stamp).zip")
         let p = Process()
@@ -77,31 +86,35 @@ enum Diagnostics {
     /// Opens the share sheet for the bundle anchored to a view, or reveals it in Finder.
     @MainActor
     static func share(includeSensitive: Bool, from view: NSView?) {
-        do {
-            let zip = try exportBundle(includeSensitive: includeSensitive)
-            if let view {
-                let picker = NSSharingServicePicker(items: [zip])
-                picker.show(relativeTo: view.bounds, of: view, preferredEdge: .minY)
-            } else {
-                NSWorkspace.shared.activateFileViewerSelecting([zip])
+        Task { @MainActor in
+            do {
+                let zip = try await exportBundle(includeSensitive: includeSensitive)
+                if let view, view.window != nil {
+                    let picker = NSSharingServicePicker(items: [zip])
+                    picker.show(relativeTo: view.bounds, of: view, preferredEdge: .minY)
+                } else {
+                    NSWorkspace.shared.activateFileViewerSelecting([zip])
+                }
+            } catch {
+                let a = NSAlert(error: error)
+                a.runModal()
             }
-        } catch {
-            let a = NSAlert(error: error)
-            a.runModal()
         }
     }
 
     @MainActor
     static func emailSupport(includeSensitive: Bool) {
-        do {
-            let zip = try exportBundle(includeSensitive: includeSensitive)
-            if let svc = NSSharingService(named: .composeEmail) {
-                svc.subject = "Easy FTP \(Updater.currentVersion) diagnostics"
-                svc.perform(withItems: ["Describe what happened:\n\n", zip])
-            } else {
-                NSWorkspace.shared.activateFileViewerSelecting([zip])
-            }
-        } catch { NSAlert(error: error).runModal() }
+        Task { @MainActor in
+            do {
+                let zip = try await exportBundle(includeSensitive: includeSensitive)
+                if let svc = NSSharingService(named: .composeEmail) {
+                    svc.subject = "Easy FTP \(Updater.currentVersion) diagnostics"
+                    svc.perform(withItems: ["Describe what happened:\n\n", zip])
+                } else {
+                    NSWorkspace.shared.activateFileViewerSelecting([zip])
+                }
+            } catch { NSAlert(error: error).runModal() }
+        }
     }
 }
 

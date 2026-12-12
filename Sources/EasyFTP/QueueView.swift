@@ -10,12 +10,34 @@ struct QueueView: View {
     @State private var expanded: Set<UUID> = []
     @State private var showFinished = true
 
-    private var jobs: [TransferJob] {
-        app.jobs.filter { (filterProfile == nil || $0.profile.id == filterProfile) && (showFinished || !$0.state.isTerminal || $0.state == .failed || $0.state == .interrupted) }
-            .reversed()
+    /// Most rows a list shows; past this a big batch makes the list itself the slow part.
+    static let rowLimit = 500
+
+    /// Newest first. Over the row limit, running jobs and those needing attention are always
+    /// kept, the rest are the newest, and the total that matched is returned too.
+    private func visibleJobs() -> (rows: [TransferJob], matched: Int) {
+        var all: [TransferJob] = []
+        for j in app.jobs.reversed() where (filterProfile == nil || j.profile.id == filterProfile)
+            && (showFinished || !j.state.isTerminal || j.state == .failed || j.state == .interrupted) {
+            all.append(j)
+        }
+        guard all.count > Self.rowLimit else { return (all, all.count) }
+        var room = Self.rowLimit - all.lazy.filter(Self.mustShow).count
+        let rows = all.filter { j in
+            if Self.mustShow(j) { return true }
+            guard room > 0 else { return false }
+            room -= 1
+            return true
+        }
+        return (rows, all.count)
+    }
+
+    private static func mustShow(_ j: TransferJob) -> Bool {
+        j.state.isActive || j.state == .failed || j.state == .interrupted
     }
 
     var body: some View {
+        let (jobs, matched) = visibleJobs()
         VStack(spacing: 0) {
             HStack(spacing: 10) {
                 Text("Queue").font(.headline)
@@ -50,10 +72,16 @@ struct QueueView: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
                 List {
-                    ForEach(jobs) { j in
+                        ForEach(jobs) { j in
                         JobRow(job: j, expanded: expanded.contains(j.id)) {
                             if expanded.contains(j.id) { expanded.remove(j.id) } else { expanded.insert(j.id) }
                         }
+                    }
+                    if matched > jobs.count {
+                        Text("Showing \(jobs.count) of \(matched). Running transfers and those that need attention are always listed.")
+                            .font(.caption).foregroundStyle(.secondary)
+                            .frame(maxWidth: .infinity, alignment: .center)
+                            .padding(.vertical, 6)
                     }
                 }
                 .listStyle(.plain)

@@ -103,6 +103,9 @@ public struct LogEntry: Sendable, Codable, Identifiable, Equatable {
 public final class Redactor: @unchecked Sendable {
     private let salt = SymmetricKey(size: .bits256)
     private var known: [String: String] = [:]
+    /// One pattern matching every known value, longest first; rebuilt only when a value is added.
+    private var pattern: NSRegularExpression?
+    private var patternDirty = false
     private let include: Bool
     private let home = NSHomeDirectory()
 
@@ -115,17 +118,32 @@ public final class Redactor: @unchecked Sendable {
         let hex = mac.prefix(3).map { String(format: "%02x", $0) }.joined()
         let t = "<\(kind)#\(hex)>"
         known[value] = t
+        patternDirty = true
         return t
     }
 
     public func scrub(_ text: String) -> String {
         if include { return text }
-        var out = text.replacingOccurrences(of: home, with: "~")
-        // Longest first, so "/home/pi/x" is replaced before "/home/pi".
-        for (value, tok) in known.sorted(by: { $0.key.count > $1.key.count }) where value.count >= 3 {
-            out = out.replacingOccurrences(of: value, with: tok)
+        let out = text.replacingOccurrences(of: home, with: "~")
+        if patternDirty {
+            patternDirty = false
+            // Longest first, so "/home/pi/x" is replaced before "/home/pi".
+            let values = known.keys.filter { $0.count >= 3 }.sorted { $0.count > $1.count }
+            pattern = values.isEmpty ? nil
+                : try? NSRegularExpression(pattern: values.map(NSRegularExpression.escapedPattern(for:)).joined(separator: "|"))
         }
-        return out
+        guard let pattern else { return out }
+        // One pass over the text, however many values are known.
+        let ns = out as NSString
+        var result = ""
+        var last = 0
+        for m in pattern.matches(in: out, range: NSRange(location: 0, length: ns.length)) {
+            result += ns.substring(with: NSRange(location: last, length: m.range.location - last))
+            result += known[ns.substring(with: m.range)] ?? ns.substring(with: m.range)
+            last = m.range.location + m.range.length
+        }
+        if last == 0 { return out }
+        return result + ns.substring(from: last)
     }
 }
 

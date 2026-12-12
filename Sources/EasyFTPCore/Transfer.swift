@@ -10,8 +10,18 @@ public enum JobState: String, Codable, Sendable, CaseIterable {
     case pending, scanning, connecting, waitingForDecision, transferring, verifying
     case completed, skipped, interrupted, failed, cancelled
 
-    public var isTerminal: Bool { [.completed, .skipped, .failed, .cancelled, .interrupted].contains(self) }
-    public var isActive: Bool { [.scanning, .connecting, .waitingForDecision, .transferring, .verifying].contains(self) }
+    public var isTerminal: Bool {
+        switch self {
+        case .completed, .skipped, .failed, .cancelled, .interrupted: return true
+        default: return false
+        }
+    }
+    public var isActive: Bool {
+        switch self {
+        case .scanning, .connecting, .waitingForDecision, .transferring, .verifying: return true
+        default: return false
+        }
+    }
 
     public var label: String {
         switch self {
@@ -188,11 +198,13 @@ enum TransferEngine {
         phase(.transferring)
         do {
             try b.write(temp, offset: offset, size: size, mtime: mtime, cancel: cancel) { buf in
-                let d = try fh.read(upToCount: buf.count) ?? Data()
-                d.copyBytes(to: buf.bindMemory(to: UInt8.self), count: d.count)
-                sent += Int64(d.count)
+                // Straight into the backend's buffer: no Data allocated and copied per chunk.
+                var n: Int
+                repeat { n = Darwin.read(fh.fileDescriptor, buf.baseAddress, buf.count) } while n < 0 && errno == EINTR
+                if n < 0 { throw FTPError.local("Could not read \(localURL.lastPathComponent): \(String(cString: strerror(errno))).") }
+                sent += Int64(n)
                 if Date().timeIntervalSince(lastReport) > 0.1 { lastReport = Date(); progress(sent) }
-                return d.count
+                return n
             }
         } catch {
             let e = error.asFTPError
