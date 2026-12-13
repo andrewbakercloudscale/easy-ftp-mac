@@ -11,10 +11,16 @@ public protocol ConnectionPrompter: AnyObject, Sendable {
     /// Called before anything is sent to a server. The app asks for Touch ID here when the user
     /// has turned on "Require Touch ID to connect". Return false to stop the connection.
     func approveLogin(label: String, endpoint: String) async -> Bool
+    /// An AWS IAM Identity Center sign-in is waiting: show the code and open the page. Returns at
+    /// once; `endAWSSignIn` follows when it is approved, refused or cancelled.
+    func showAWSSignIn(_ request: AWSSignInRequest) async
+    func endAWSSignIn(_ id: UUID) async
 }
 
 public extension ConnectionPrompter {
     func approveLogin(label: String, endpoint: String) async -> Bool { true }
+    func showAWSSignIn(_ request: AWSSignInRequest) async {}
+    func endAWSSignIn(_ id: UUID) async {}
 }
 
 public struct SecretAnswer: Sendable {
@@ -152,7 +158,11 @@ public final class RemoteConnection: @unchecked Sendable {
     private func signIn(prompter: ConnectionPrompter?) async throws {
         let t = target
         let id = t.profileID
-        let needsPassword = !t.protocolKind.isSSH || t.auth == .password || t.auth == .keyboardInteractive
+        let awsProfile = t.protocolKind == .s3 ? t.awsProfile : nil
+        let needsPassword = awsProfile == nil && (!t.protocolKind.isSSH || t.auth == .password || t.auth == .keyboardInteractive)
+        if let name = awsProfile {
+            try await AWSAuth.shared.signIn(profile: name, label: t.label, prompter: prompter, cancel: cancelToken)
+        }
         var creds = Credentials()
         var passwordFromStore = false
         if needsPassword {
@@ -182,6 +192,12 @@ public final class RemoteConnection: @unchecked Sendable {
                 creds.passphrase = a.secret
                 remember(a, .passphrase)
             } catch FTPError.authenticationFailed(let m) {
+                // Role keys refused (ended early, or the role changed): fetch new ones once.
+                if let name = awsProfile, attempts == 1 {
+                    AWSAuth.shared.forgetKeys(profile: name)
+                    try await AWSAuth.shared.signIn(profile: name, label: t.label, prompter: prompter, cancel: cancelToken)
+                    continue
+                }
                 // A stored password the server refuses: ask once for a new one. A password the
                 // person just typed is not retried automatically.
                 if needsPassword && passwordFromStore && attempts == 1, let prompter,

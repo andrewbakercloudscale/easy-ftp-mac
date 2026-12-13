@@ -190,6 +190,9 @@ public struct HostProfile: Codable, Sendable, Identifiable, Hashable {
     public var favorites: [FavoriteFolder]?
     /// S3 only: the signing region, e.g. eu-west-1. Empty means us-east-1 (or "auto" for R2).
     public var region: String?
+    /// S3 only: sign in with this profile from ~/.aws/config (IAM Identity Center, credential_process
+    /// or keys in the AWS files) instead of a key ID and secret. Empty: chosen but no profile picked.
+    public var awsProfile: String?
     /// SSH only: port forwards run with the system's ssh (Tunnels…).
     public var tunnels: [SSHTunnel]?
     /// SSH only: commands kept for this host (Run Command…).
@@ -231,11 +234,13 @@ public struct HostProfile: Codable, Sendable, Identifiable, Hashable {
             if host.rangeOfCharacter(from: CharacterSet(charactersIn: " /\\@\n\r\t")) != nil { return "The host name contains characters a host name cannot have." }
         }
         if !(1...65535).contains(port) { return "The port must be between 1 and 65535." }
-        if protocolKind == .s3 && username.isEmpty { return "Enter the access key ID in User name." }
+        let usesAWSProfile = protocolKind == .s3 && awsProfile != nil
+        if usesAWSProfile && !AWSConfig.isProfileName(awsProfile ?? "") { return "Choose an AWS profile." }
+        if protocolKind == .s3 && !usesAWSProfile && username.isEmpty { return "Enter the access key ID." }
         if protocolKind == .s3, let r = region, !r.isEmpty, r.range(of: "^[a-z0-9-]{1,32}$", options: .regularExpression) == nil {
             return "The region is a short name such as eu-west-1."
         }
-        if !protocolKind.isSSH && username.isEmpty { return "Enter a user name (use 'anonymous' for anonymous FTP)." }
+        if !protocolKind.isSSH && !usesAWSProfile && username.isEmpty { return "Enter a user name (use 'anonymous' for anonymous FTP)." }
         if protocolKind == .ftp && !plainFTPAcknowledged { return "Plain FTP sends your password and files unencrypted. Tick the acknowledgement to use it." }
         if protocolKind.isSSH && auth == .publicKey && (keyPath?.isEmpty ?? true) && (sshAlias?.isEmpty ?? true) { return "Choose a private key file." }
         if !protocolKind.isSSH && auth != .password { return "\(protocolKind.short) signs in with a password." }

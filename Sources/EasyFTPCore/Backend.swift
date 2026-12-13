@@ -53,6 +53,8 @@ public struct ConnectionTarget: Sendable {
     public var label: String
     /// S3: the signing region. WebDAV: unused.
     public var region: String?
+    /// S3: the AWS profile that supplies the keys, instead of username and password.
+    public var awsProfile: String?
     /// The profile's host folder, for HTTP services whose root is not "/" (Nextcloud's
     /// /remote.php/dav/files/<user>, for one).
     public var startPath: String?
@@ -118,6 +120,12 @@ public struct ConnectionTarget: Sendable {
                                  identityFiles: ids, proxyCommand: proxy, scpOnly: p.scpOnly,
                                  customCAPath: p.customCAPath, profileID: p.id, label: p.displayName)
         t.region = p.region
+        if p.protocolKind == .s3, let a = p.awsProfile, !a.isEmpty {
+            t.awsProfile = a
+            t.username = ""
+            // No region typed and none in the host name: the AWS profile's own.
+            if (p.region ?? "").isEmpty && S3Backend.regionInHost(host) == nil { t.region = AWSConfig().profile(a)?.region }
+        }
         t.startPath = p.remoteStart
         return t
     }

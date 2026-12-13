@@ -119,6 +119,38 @@ public enum Keychain {
         return String(data: d, encoding: .utf8)
     }
 
+    /// Any other secret the app keeps under its own account name (an AWS sign-in, for one).
+    static func setItem(_ data: Data, account: String, label: String) throws {
+        let base: [String: Any] = [kSecClass as String: kSecClassGenericPassword,
+                                   kSecAttrService as String: service,
+                                   kSecAttrAccount as String: account]
+        SecItemDelete(base as CFDictionary)
+        var add = base
+        add[kSecValueData as String] = data
+        add[kSecAttrAccessible as String] = kSecAttrAccessibleWhenUnlocked
+        add[kSecAttrLabel as String] = label
+        let s = SecItemAdd(add as CFDictionary, nil)
+        guard s == errSecSuccess else { throw FTPError.local("The Keychain refused to save \(label) (\(s)).") }
+    }
+
+    static func item(_ account: String) -> Data? {
+        let q: [String: Any] = [kSecClass as String: kSecClassGenericPassword,
+                                kSecAttrService as String: service,
+                                kSecAttrAccount as String: account,
+                                kSecReturnData as String: true,
+                                kSecMatchLimit as String: kSecMatchLimitOne]
+        var out: CFTypeRef?
+        guard SecItemCopyMatching(q as CFDictionary, &out) == errSecSuccess else { return nil }
+        return out as? Data
+    }
+
+    static func deleteItem(_ account: String) {
+        let q: [String: Any] = [kSecClass as String: kSecClassGenericPassword,
+                                kSecAttrService as String: service,
+                                kSecAttrAccount as String: account]
+        SecItemDelete(q as CFDictionary)
+    }
+
     public static func delete(_ profile: UUID) {
         for k in [Kind.password, .passphrase] {
             let q: [String: Any] = [kSecClass as String: kSecClassGenericPassword,
@@ -199,6 +231,7 @@ public final class ProfileStore: @unchecked Sendable {
         // Paths on someone else's Mac mean nothing here, an alias must name a real Host entry
         // in this person's ~/.ssh/config, and unencrypted FTP is acknowledged again by hand.
         let aliases = Set(SSHConfig().aliases)
+        let awsProfiles = Set(AWSConfig().profileNames)
         return env.items.map {
             var p = $0
             p.id = UUID()
@@ -220,6 +253,8 @@ public final class ProfileStore: @unchecked Sendable {
                     }
             }
             if let a = p.sshAlias, !(aliases.contains(a) && SSHConfig.isSafeToken(a)) { p.sshAlias = nil }
+            // Likewise an AWS profile must be one of this person's own (its credential_process runs).
+            if let a = p.awsProfile, !awsProfiles.contains(a) { p.awsProfile = a.isEmpty ? nil : "" }
             if !p.username.isEmpty && !SSHConfig.isSafeToken(p.username) { p.username = "" }
             return p
         }

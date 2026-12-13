@@ -24,6 +24,10 @@ It runs [install.sh](install.sh): downloads the latest release, checks its signa
   - FTPS, explicit and implicit
   - plain FTP, only after you acknowledge it is unencrypted for that host
   - **S3-compatible storage**: AWS S3, Backblaze B2, Cloudflare R2, Wasabi, MinIO. Signed with SigV4 over HTTPS; buckets at the top level, folders as prefixes, large files uploaded in parts (an interrupted one is aborted so no parts are left billing)
+  - **AWS profiles and SSO:** an S3 host can sign in with a profile from `~/.aws/config` instead of a key and secret:
+    - IAM Identity Center (SSO): Easy FTP opens AWS's sign-in page in your browser and shows the code to check. It renews the sign-in and the short-lived role keys while you work, and uses an `aws sso login` sign-in while it lasts.
+    - `credential_process`, and keys (with or without a session token) in `~/.aws/credentials`.
+    - The sign-in is kept in your Keychain. Easy FTP never writes to `~/.aws`. Profiles that take on another role (`role_arn`) are not supported yet.
   - **WebDAV** over HTTPS: Nextcloud, ownCloud, Synology and other NAS boxes, Apache, IIS
   - **ProxyJump**: SSH aliases that jump through bastions (`ProxyJump a,b`) work, as do ProxyCommand aliases
 - **Trust and sign-in:**
@@ -213,6 +217,7 @@ Without the servers running, the integration tests are skipped, not failed.
 | `LoginApprovalTests` | a refused Touch ID stops the connection before anything is sent |
 | `TemporaryNameTests` | uploads are written only under a hidden `.part` name and renamed; with the option off, straight to the real name; on by default; SHA-256 match, mismatch (original kept) and hosts that cannot hash |
 | `UnixModeTests`, `PermissionsIntegrationTests` | rwx and octal forms; chmod on SFTP and FTPS; SCP-only offers none |
+| `AWSProfileTests` | `~/.aws` profiles, the SSO browser sign-in, renewal and sign-out against a stand-in for AWS, the AWS CLI's sign-in left untouched, `credential_process`; profiles and session tokens against the local S3 server |
 | `CloudStorageTests` | S3 and WebDAV end to end: Unicode and `+&=` names, ranged reads, multipart uploads, rename, refusing to remove a non-empty folder, wrong secrets; S3 addressing and region guessing; WebDAV reply parsing |
 | `ProxyJumpTests` | ProxyJump to `ssh -J/-W`, hostile hops refused, `ProxyJump none`, ProxyCommand precedence, and an SFTP session through the jump container |
 | `SSHToolsTests` | ssh command lines with hostile hosts, users and folders refused or quoted (the Terminal script is run through `/bin/sh` to prove it), tunnel specs and validation, commands streaming stdout and stderr with exit status, Stop within a second, SCP-only refusal, a password tunnel through the jump container via `SSH_ASKPASS`, and an unknown host key refused before any password is sent |

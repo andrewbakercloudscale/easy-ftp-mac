@@ -21,13 +21,16 @@ final class S3Backend: RemoteBackend {
                         caPath: target.customCAPath, logCategory: "s3")
     }
 
-    public static func defaultRegion(for host: String) -> String {
+    public static func defaultRegion(for host: String) -> String { regionInHost(host) ?? "us-east-1" }
+
+    /// The region a host name spells out, if it does.
+    public static func regionInHost(_ host: String) -> String? {
         if host.hasSuffix(".r2.cloudflarestorage.com") { return "auto" }
         // s3.eu-west-1.amazonaws.com, s3.us-west-004.backblazeb2.com, s3.eu-central-1.wasabisys.com
         let parts = host.split(separator: ".")
         if parts.count >= 4, parts[0] == "s3" { return String(parts[1]) }
         if parts.count >= 4, parts[0].hasPrefix("s3-") { return String(parts[0].dropFirst(3)) }
-        return "us-east-1"
+        return nil
     }
 
     var capabilities: Capabilities { [.list, .stat, .read, .write, .mkdir, .rename, .remove] }
@@ -93,8 +96,13 @@ final class S3Backend: RemoteBackend {
     func open(cancel: CancelToken) throws -> HostKeyInfo? { nil }
 
     func authenticate(_ c: Credentials, cancel: CancelToken) throws {
-        http.password = c.password ?? ""
-        guard !http.password.isEmpty else { throw FTPError.authenticationFailed("Enter the secret access key as the password.") }
+        if let name = target.awsProfile {
+            // Fetched before every request, so keys that run out mid-transfer are replaced.
+            http.credentials = { try AWSAuth.shared.credentials(profile: name) }
+        } else {
+            http.password = c.password ?? ""
+            guard !http.password.isEmpty else { throw FTPError.authenticationFailed("Enter the secret access key as the password.") }
+        }
         // Listing buckets proves the key and secret. A key limited to one bucket may not list
         // buckets (AccessDenied): the signature was still accepted, so that is a sign-in.
         let start = target.startPath.map(Self.split)
@@ -108,7 +116,8 @@ final class S3Backend: RemoteBackend {
                 throw e
             }
         }
-        Log.shared.notice("s3", "Signed in", ["endpoint": .sensitive(target.endpoint), "key": .sensitive(target.username)])
+        Log.shared.notice("s3", "Signed in", ["endpoint": .sensitive(target.endpoint),
+                                              target.awsProfile == nil ? "key" : "aws profile": .sensitive(target.awsProfile ?? target.username)])
     }
 
     func home() throws -> String { "/" }

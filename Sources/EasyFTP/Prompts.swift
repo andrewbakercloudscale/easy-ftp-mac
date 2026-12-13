@@ -178,3 +178,47 @@ struct ConflictSheet: View {
 
     private func name(_ p: String) -> String { (p as NSString).lastPathComponent }
 }
+
+/// An AWS IAM Identity Center sign-in: the browser is open on AWS's page; this shows the code it
+/// should show too, and goes away by itself once the sign-in is approved.
+struct AWSSignInSheet: View {
+    let request: AWSSignInRequest
+    @State private var copied = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            HStack(spacing: 10) {
+                Image(systemName: "person.badge.key.fill").font(.system(size: 30)).foregroundStyle(Color.accentColor)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Sign in to AWS").font(.title3.weight(.bold))
+                    Text("\(request.label) · profile \(request.profile)").foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
+                }
+            }
+            Text("Your browser has opened AWS's sign-in page. Check it shows this code, then sign in and choose Allow.")
+                .fixedSize(horizontal: false, vertical: true)
+            HStack {
+                Text(request.userCode).font(.system(size: 28, weight: .semibold, design: .monospaced)).textSelection(.enabled)
+                    .lineLimit(1).minimumScaleFactor(0.6)
+                Spacer()
+                Button(copied ? "Copied" : "Copy Code") {
+                    NSPasteboard.general.clearContents()
+                    NSPasteboard.general.setString(request.userCode, forType: .string)
+                    copied = true
+                }
+            }
+            .padding(12)
+            .background(RoundedRectangle(cornerRadius: 8).fill(Color.secondary.opacity(0.08)))
+            HStack(spacing: 8) {
+                ProgressView().controlSize(.small)
+                Text("Waiting for you to approve in the browser…").font(.callout).foregroundStyle(.secondary)
+            }
+            HStack {
+                Button("Open Sign-in Page Again") { NSWorkspace.shared.open(request.url) }
+                Spacer()
+                Button("Cancel") { request.cancel.cancel() }.keyboardShortcut(.cancelAction)
+            }
+        }
+        .padding(24)
+        .frame(width: 500)
+    }
+}

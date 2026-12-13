@@ -11,6 +11,10 @@ struct ProfileEditor: View {
     @State private var hasStoredPassword = false
     @State private var error: String?
     private let aliases = SSHConfig().aliases
+    private let awsConfig = AWSConfig()
+    @State private var awsSignedIn = false
+
+    private var usesAWSProfile: Bool { profile.protocolKind == .s3 && profile.awsProfile != nil }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -50,24 +54,36 @@ struct ProfileEditor: View {
                         if profile.sshAlias?.isEmpty ?? true {
                             EditorRow("Host") {
                                 HStack(spacing: 10) {
-                                    TextField("", text: $profile.host, prompt: Text(hostPrompt)).textFieldStyle(.house)
+                                    TextField("", text: $profile.host, prompt: Text(usesAWSProfile ? "AWS S3 in the profile's region" : hostPrompt)).textFieldStyle(.house)
                                     Text("Port").foregroundStyle(.secondary)
                                     TextField("", value: $profile.port, format: .number.grouping(.never)).textFieldStyle(.house).frame(width: 70)
                                 }
                             }
                         }
-                        EditorRow(profile.protocolKind == .s3 ? "Access key ID" : "User name") {
-                            TextField("", text: $profile.username, prompt: Text(profile.sshAlias != nil ? "from alias" : (profile.protocolKind.isSSH ? NSUserName() : "required"))).textFieldStyle(.house)
+                        if !usesAWSProfile {
+                            EditorRow(profile.protocolKind == .s3 ? "Access key ID" : "User name") {
+                                TextField("", text: $profile.username, prompt: Text(profile.sshAlias != nil ? "from alias" : (profile.protocolKind.isSSH ? NSUserName() : "required"))).textFieldStyle(.house)
+                            }
                         }
                     }
                     EditorSection("Sign-in", symbol: "key.fill") {
+                        if profile.protocolKind == .s3 {
+                            EditorRow("Method") {
+                                Picker("", selection: Binding(get: { usesAWSProfile }, set: { profile.awsProfile = $0 ? (awsConfig.profileNames.first ?? "") : nil })) {
+                                    Text("Access key and secret").tag(false)
+                                    Text("AWS profile (SSO)").tag(true)
+                                }
+                                .labelsHidden().controlSize(.large).fixedSize()
+                            }
+                        }
+                        if usesAWSProfile { awsProfileRows }
                         if profile.protocolKind.isSSH {
                             EditorRow("Method") {
                                 Picker("", selection: $profile.auth) { ForEach(AuthMethod.allCases) { Text($0.name).tag($0) } }
                                     .labelsHidden().controlSize(.large).fixedSize()
                             }
                         }
-                        if !profile.protocolKind.isSSH || profile.auth == .password || profile.auth == .keyboardInteractive {
+                        if !usesAWSProfile && (!profile.protocolKind.isSSH || profile.auth == .password || profile.auth == .keyboardInteractive) {
                             EditorRow(profile.protocolKind == .s3 ? "Secret key" : "Password") {
                                 VStack(alignment: .leading, spacing: 6) {
                                     SecureField("", text: $password, prompt: Text(hasStoredPassword ? "Saved — leave blank to keep" : (profile.protocolKind == .s3 ? "Secret access key" : "Password"))).textFieldStyle(.house)
@@ -182,7 +198,10 @@ struct ProfileEditor: View {
             .padding(14)
         }
         .frame(width: 620, height: 720)
-        .onAppear { hasStoredPassword = Keychain.get(profile.id, kind: .password) != nil }
+        .onAppear {
+            hasStoredPassword = Keychain.get(profile.id, kind: .password) != nil
+            if let a = profile.awsProfile { awsSignedIn = AWSAuth.shared.hasOwnSignIn(profile: a) }
+        }
     }
 
     private var hostPrompt: String {
@@ -198,11 +217,53 @@ struct ProfileEditor: View {
         profile.protocolKind = k
         if wasDefault { profile.port = k.defaultPort }
         if !k.isSSH { profile.auth = .password; profile.sshAlias = nil }
+        if k != .s3 { profile.awsProfile = nil }
+    }
+
+    /// The AWS profile picker and what that profile signs in with.
+    @ViewBuilder private var awsProfileRows: some View {
+        let names = awsConfig.profileNames
+        EditorRow("AWS profile", hint: "From ~/.aws/config. IAM Identity Center (SSO) profiles open AWS's sign-in page in your browser when needed; credential_process and access keys in ~/.aws/credentials work too.") {
+            VStack(alignment: .leading, spacing: 6) {
+                if names.isEmpty {
+                    Text("No profiles in ~/.aws/config. Add one with: aws configure sso").font(.callout).foregroundStyle(.orange)
+                        .fixedSize(horizontal: false, vertical: true)
+                } else {
+                    Picker("", selection: Binding(get: { profile.awsProfile ?? "" }, set: { profile.awsProfile = $0; awsSignedIn = AWSAuth.shared.hasOwnSignIn(profile: $0) })) {
+                        if !(names.contains(profile.awsProfile ?? "")) { Text("Choose…").tag(profile.awsProfile ?? "") }
+                        ForEach(names, id: \.self) { Text($0).tag($0) }
+                    }
+                    .labelsHidden().controlSize(.large).fixedSize()
+                }
+                if let name = profile.awsProfile, let p = awsConfig.profile(name) {
+                    Text(Self.describe(p)).font(.caption.monospaced()).foregroundStyle(p.isUsable ? Color.secondary : Color.orange)
+                        .textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
+                    if awsSignedIn {
+                        Button("Sign Out of AWS") { AWSAuth.shared.signOut(profile: name); awsSignedIn = false }.controlSize(.small)
+                    }
+                }
+            }
+        }
+    }
+
+    private static func describe(_ p: AWSConfig.Profile) -> String {
+        let region = p.region.map { ", region \($0)" } ?? ""
+        switch p.source {
+        case .sso(let s): return "SSO \(s.startURL)\naccount \(s.accountID), role \(s.roleName)\(region)"
+        case .process: return "credential_process\(region)"
+        case .keys(let k): return "access key \(k.accessKeyID.prefix(4))…\(k.accessKeyID.suffix(4))\(region)"
+        case .unsupported(let why): return why
+        }
     }
 
     private func save() {
+        // An AWS profile needs no typed endpoint: AWS S3 in the profile's region.
+        if usesAWSProfile && profile.host.trimmingCharacters(in: .whitespaces).isEmpty, let name = profile.awsProfile {
+            profile.host = "s3.\(awsConfig.profile(name)?.region ?? "us-east-1").amazonaws.com"
+        }
         if let e = profile.validationError() { error = e; return }
         if profile.label.isEmpty { profile.label = profile.sshAlias ?? profile.host }
+        if usesAWSProfile { profile.username = "" }
         if !password.isEmpty {
             if savePassword {
                 do { try Keychain.set(password, for: profile.id, kind: .password) } catch { self.error = error.localizedDescription; return }

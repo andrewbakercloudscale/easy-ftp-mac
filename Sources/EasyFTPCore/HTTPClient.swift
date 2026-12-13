@@ -94,8 +94,12 @@ final class CurlHTTP {
         case awsSigV4(region: String)
     }
 
-    let user: String
+    var user: String
     var password = ""
+    /// AWS: the session token that comes with short-lived keys.
+    var sessionToken: String?
+    /// AWS: asked before every request for keys, for a profile whose keys run out and are renewed.
+    var credentials: (() throws -> AWSCredentials)?
     let signing: Signing
     let caPath: String?
     let logCategory: String
@@ -168,6 +172,12 @@ final class CurlHTTP {
         ccurl_setopt_long(c, CURLOPT_SSL_VERIFYPEER, 1)
         ccurl_setopt_long(c, CURLOPT_SSL_VERIFYHOST, 2)
         if let ca = caPath, !ca.isEmpty { ccurl_setopt_str(c, CURLOPT_CAINFO, ca) }
+        if let credentials {
+            let k = try credentials()
+            user = k.accessKeyID
+            password = k.secretAccessKey
+            sessionToken = k.sessionToken
+        }
         ccurl_setopt_str(c, CURLOPT_USERNAME, user)
         ccurl_setopt_str(c, CURLOPT_PASSWORD, password)
         var list: UnsafeMutablePointer<curl_slist>?
@@ -180,6 +190,11 @@ final class CurlHTTP {
             // The body streams, so it is not part of the signature; TLS protects it in transit
             // and the transfer engine checks the size (and SHA-256 where it can) afterwards.
             list = curl_slist_append(list, "x-amz-content-sha256: UNSIGNED-PAYLOAD")
+            // Signed with the rest: curl signs every header it is given.
+            if let t = sessionToken, !t.isEmpty {
+                guard !RemotePath.hasControlBreak(t) else { throw FTPError.authenticationFailed("The AWS session token held a line break.") }
+                list = curl_slist_append(list, "x-amz-security-token: \(t)")
+            }
         }
         for h in headers {
             guard !RemotePath.hasControlBreak(h) else { throw FTPError.invalidPath("A request header held a line break.") }

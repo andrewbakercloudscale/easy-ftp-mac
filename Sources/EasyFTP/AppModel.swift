@@ -70,6 +70,18 @@ final class UIPrompter: ConnectionPrompter, ConflictResolver, @unchecked Sendabl
         }
     }
 
+    func showAWSSignIn(_ request: AWSSignInRequest) async {
+        await MainActor.run {
+            guard let app = self.app else { return }
+            app.awsSignIns.append(request)
+            NSWorkspace.shared.open(request.url)
+        }
+    }
+
+    func endAWSSignIn(_ id: UUID) async {
+        await MainActor.run { self.app?.awsSignIns.removeAll { $0.id == id } }
+    }
+
     func resolve(_ c: ConflictInfo) async -> (ConflictDecision, applyToBatch: Bool) {
         await withCheckedContinuation { cont in
             Task { @MainActor in
@@ -95,6 +107,8 @@ final class AppModel {
     var hostKeyPrompts: [HostKeyPrompt] = []
     var secretPrompts: [SecretPrompt] = []
     var conflictPrompts: [ConflictPrompt] = []
+    /// AWS IAM Identity Center sign-ins waiting for approval in the browser.
+    var awsSignIns: [AWSSignInRequest] = []
     var banner: Banner?
     var editingProfile: HostProfile?
     var editingIsNew = false

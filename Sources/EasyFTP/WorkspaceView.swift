@@ -52,7 +52,10 @@ struct MainWindow: View {
         .sheet(item: Binding(get: { app.hostKeyPrompts.isEmpty ? app.secretPrompts.first : nil }, set: { _ in })) { p in
             SecretSheet(prompt: p) { app.secretPrompts.removeAll { $0.id == p.id } }.interactiveDismissDisabled().buttonStyle(.house)
         }
-        .sheet(item: Binding(get: { app.hostKeyPrompts.isEmpty && app.secretPrompts.isEmpty ? app.conflictPrompts.first : nil }, set: { _ in })) { p in
+        .sheet(item: Binding(get: { app.hostKeyPrompts.isEmpty && app.secretPrompts.isEmpty ? app.awsSignIns.first : nil }, set: { _ in })) { r in
+            AWSSignInSheet(request: r).interactiveDismissDisabled().buttonStyle(.house)
+        }
+        .sheet(item: Binding(get: { app.hostKeyPrompts.isEmpty && app.secretPrompts.isEmpty && app.awsSignIns.isEmpty ? app.conflictPrompts.first : nil }, set: { _ in })) { p in
             ConflictSheet(prompt: p) { app.conflictPrompts.removeAll { $0.id == p.id } }.interactiveDismissDisabled().buttonStyle(.house)
         }
         .sheet(isPresented: $app.showingPermissions) { PermissionsSheet().buttonStyle(.house) }
