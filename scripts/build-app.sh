@@ -66,8 +66,24 @@ if [[ "${1:-}" == "--zip" ]]; then
     if [[ -n "${NOTARY_PROFILE:-}" ]]; then
         echo "== notarise"
         ditto -c -k --keepParent "$APP" build/notarise.zip
-        xcrun notarytool submit build/notarise.zip --keychain-profile "$NOTARY_PROFILE" --wait
+        ID="$(xcrun notarytool submit build/notarise.zip --keychain-profile "$NOTARY_PROFILE" --output-format json | python3 -c 'import json,sys; print(json.load(sys.stdin)["id"])')"
         rm -f build/notarise.zip
+        echo "   submission $ID"
+        # Asked again until Apple answers: a dropped connection or a slow review never strands a
+        # release. NOTARY_WAIT_HOURS (default 48) is the most it waits.
+        STATUS=""
+        END=$(( $(date +%s) + ${NOTARY_WAIT_HOURS:-48} * 3600 ))
+        while (( $(date +%s) < END )); do
+            STATUS="$(xcrun notarytool info "$ID" --keychain-profile "$NOTARY_PROFILE" --output-format json 2>/dev/null \
+                | python3 -c 'import json,sys; print(json.load(sys.stdin).get("status",""))' 2>/dev/null || true)"
+            [[ "$STATUS" == "In Progress" || -z "$STATUS" ]] || break
+            sleep 60
+        done
+        echo "   Apple: ${STATUS:-no answer}"
+        if [[ "$STATUS" != "Accepted" ]]; then
+            xcrun notarytool log "$ID" --keychain-profile "$NOTARY_PROFILE" 2>/dev/null | head -40 || true
+            echo "!! not notarised ($ID: ${STATUS:-no answer}), not releasing"; exit 1
+        fi
         # The ticket goes inside the app, so it opens without asking Apple. Fails if it was refused.
         xcrun stapler staple "$APP"
         spctl --assess --type execute --verbose "$APP"
