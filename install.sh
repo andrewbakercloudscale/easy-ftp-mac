@@ -5,7 +5,7 @@
 #
 # Installs (or updates to) the latest release from GitHub. An existing copy is updated where it
 # is; otherwise it goes to /Applications, or ~/Applications on an account that cannot write
-# there. Needs nothing beyond macOS itself: curl, ditto, codesign and xattr are built in.
+# there. Needs nothing beyond macOS itself: curl, ditto and codesign are built in.
 set -euo pipefail
 REPO="andrewbakercloudscale/easy-ftp-mac"
 NAME="CloudScale Easy FTP"
@@ -45,8 +45,9 @@ ditto -x -k "$TMP/easy-ftp.zip" "$TMP/unzipped"
 NEW="$(ls -d "$TMP"/unzipped/*.app | head -1)"
 [ -d "$NEW" ] || stop "The download holds no app. Nothing was installed."
 
-# Only an app from the expected signer, the same check the in-app updater makes.
-PUBLISHER='identifier "consulting.cloudscale.easyftp" and certificate leaf = H"8d7fbbb7fa351e97aebea46f65d73e69c1adab89"'
+# Only an app signed with the publisher's Apple Developer ID (since 2.6.0), the same check the
+# in-app updater makes.
+PUBLISHER='identifier "consulting.cloudscale.easyftp" and anchor apple generic and certificate 1[field.1.2.840.113635.100.6.2.6] exists and certificate leaf[field.1.2.840.113635.100.6.1.13] exists and certificate leaf[subject.OU] = "6FFVAKTKNB"'
 codesign --verify --strict --deep -R="$PUBLISHER" "$NEW" 2>/dev/null \
   || stop "The download is not signed by the expected publisher. Nothing was installed."
 
@@ -58,8 +59,6 @@ if pgrep -x EasyFTP >/dev/null; then
 fi
 rm -rf "$APP"
 ditto "$NEW" "$APP"
-# Not notarised by Apple: clear only the download quarantine flag.
-xattr -dr com.apple.quarantine "$APP" 2>/dev/null || true
 
 if [ -z "${EASY_FTP_NO_OPEN:-}" ]; then
   echo "== Launching"

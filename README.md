@@ -10,7 +10,7 @@ A free, native macOS file-transfer app for SFTP, SCP, FTPS, S3 and WebDAV: your 
 curl -fsSL https://raw.githubusercontent.com/andrewbakercloudscale/easy-ftp-mac/main/install.sh | bash
 ```
 
-It runs [install.sh](install.sh): downloads the latest release, checks its signature, installs it to Applications, clears the quarantine flag and opens it. Run it again any time to update.
+It runs [install.sh](install.sh): downloads the latest release, checks its signature, installs it to Applications and opens it. Run it again any time to update.
 
 **Read the story behind it:** [CloudScale Easy FTP: a free, native Mac SFTP and FTPS client](https://andrewbaker.ninja/2026/12/09/cloudscale-easy-ftp-free-native-mac-sftp-ftps-client/)
 
@@ -100,15 +100,12 @@ The quickest way is the one-line installer above. To install by hand instead:
 
 1. Download `CloudScale-Easy-FTP-<version>.zip` from [Releases](https://github.com/andrewbakercloudscale/easy-ftp-mac/releases).
 2. Unzip it and move **CloudScale Easy FTP** to Applications.
-3. **First open:** the release isn't notarised, so on first open you'll need to right-click the app and choose **Open**, then **Open** again in the dialog.
-   - On macOS 15 (Sequoia) and later, right-click → Open no longer offers the bypass. Instead:
-     1. Open the app once and dismiss the warning.
-     2. Go to **System Settings → Privacy & Security**.
-     3. Scroll to Security and click **Open Anyway** next to CloudScale Easy FTP.
-   - Or, from Terminal: `xattr -dr com.apple.quarantine "/Applications/CloudScale Easy FTP.app"`
+3. Open it. The app is signed with an Apple Developer ID and notarised by Apple (since 2.6.0), so macOS only asks you to confirm that it came from the internet.
 4. On first launch, press **Grant Permissions** on the home screen to give folder and local-network access in one place.
 
 After the first open, updates install themselves from inside the app (About → Update).
+
+**Coming from 2.5.1 or older?** Those copies were signed with a different certificate, so their built-in updater refuses 2.6.0. Run the one-line installer once, or replace the app by hand; updates work as usual from then on. Your hosts, settings and saved passwords stay. macOS may ask once for each saved password (choose **Always Allow**) and once more for folder access.
 
 ## Screenshots
 
@@ -177,7 +174,7 @@ All of these can be changed in **Settings → Shortcuts**: click a shortcut and 
 ```bash
 bash scripts/vendor-deps.sh          # once: copies libssh2 + OpenSSL static libs (brew install libssh2 openssl@3)
 bash scripts/build-app.sh            # tests, release build, sign, install to ~/Applications, open
-SKIP_TESTS=1 bash scripts/build-app.sh --zip   # also writes dist/<zip> and dist/latest.json
+SKIP_TESTS=1 bash scripts/build-app.sh --zip   # release: notarised, writes dist/<zip> and dist/latest.json
 ```
 
 ## Tests

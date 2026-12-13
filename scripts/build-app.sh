@@ -5,12 +5,28 @@
 #   bash scripts/build-app.sh --no-open   # same, without launching
 #   SKIP_TESTS=1 bash scripts/build-app.sh
 #
-# Signed with the house self-signed publisher (same as System Sentinel) so updates verify;
-# Developer ID + notarisation are needed before giving it to other Macs.
+#   bash scripts/build-app.sh --zip       # release: notarise, staple, zip and feed in dist/
+#
+# Signed with the publisher's Apple Developer ID (team 6FFVAKTKNB, same as System Sentinel) since
+# 2.6.0. Installed copies only accept updates from that team, so a release never uses another
+# signer. An organisation shipping its own build sets SIGN_IDENTITY to its own certificate, and
+# NOTARY_PROFILE too if that is a Developer ID it wants notarised.
+# Notarising uses the keychain profile NOTARY_PROFILE (default: system-sentinel), made once with
+#   xcrun notarytool store-credentials system-sentinel --apple-id you@example.com --team-id 6FFVAKTKNB
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
 [[ -f Vendor/libssh2/lib/libssh2.a ]] || bash scripts/vendor-deps.sh
+
+PUBLISHER_TEAM="6FFVAKTKNB"
+[[ -n "${SIGN_IDENTITY:-}" ]] || NOTARY_PROFILE="${NOTARY_PROFILE:-system-sentinel}"
+SIGN_ID="${SIGN_IDENTITY:-$(security find-identity -v -p codesigning 2>/dev/null | awk -v t="($PUBLISHER_TEAM)" '/"Developer ID Application: / && index($0, t) {print $2; exit}')}"
+if [[ "${1:-}" == "--zip" ]]; then
+    [[ -n "$SIGN_ID" ]] || { echo "!! a release must be signed with team $PUBLISHER_TEAM's Developer ID Application certificate"; exit 1; }
+    [[ -z "${NOTARY_PROFILE:-}" ]] || xcrun notarytool history --keychain-profile "$NOTARY_PROFILE" >/dev/null 2>&1 \
+        || { echo "!! notarisation profile '$NOTARY_PROFILE' does not work, not releasing"; exit 1; }
+fi
+SIGN_ID="${SIGN_ID:--}"
 
 VERSION="$(cat VERSION)"
 BUILD="$(git rev-list --count HEAD 2>/dev/null || echo 0).$(date +%y%m%d%H%M)"
@@ -34,10 +50,10 @@ sed -e "s/__VERSION__/$VERSION/" -e "s/__BUILD__/$BUILD/" Resources/Info.plist >
 cp Resources/AppIcon.icns "$APP/Contents/Resources/AppIcon.icns"
 cp Vendor/libssh2/LICENSE-*.txt "$APP/Contents/Resources/Licenses/" 2>/dev/null || true
 
-SIGN_ID="${SIGN_IDENTITY:-8D7FBBB7FA351E97AEBEA46F65D73E69C1ADAB89}"
-security find-identity -p codesigning 2>/dev/null | grep -q "$SIGN_ID" || SIGN_ID="-"
 echo "== sign: $SIGN_ID"
-codesign --force --options runtime --timestamp=none --entitlements Resources/EasyFTP.entitlements --sign "$SIGN_ID" "$APP"
+# Apple notarises only what carries its secure timestamp; local builds do without the network.
+TS="--timestamp=none"; [[ "${1:-}" == "--zip" && -n "${NOTARY_PROFILE:-}" ]] && TS="--timestamp"
+codesign --force --options runtime "$TS" --entitlements Resources/EasyFTP.entitlements --sign "$SIGN_ID" "$APP"
 codesign --verify --strict "$APP"
 
 # No Homebrew libraries may leak into the binary: it must run on Macs without them.
@@ -47,6 +63,15 @@ fi
 
 if [[ "${1:-}" == "--zip" ]]; then
     mkdir -p dist
+    if [[ -n "${NOTARY_PROFILE:-}" ]]; then
+        echo "== notarise"
+        ditto -c -k --keepParent "$APP" build/notarise.zip
+        xcrun notarytool submit build/notarise.zip --keychain-profile "$NOTARY_PROFILE" --wait
+        rm -f build/notarise.zip
+        # The ticket goes inside the app, so it opens without asking Apple. Fails if it was refused.
+        xcrun stapler staple "$APP"
+        spctl --assess --type execute --verbose "$APP"
+    fi
     ditto -c -k --keepParent "$APP" "dist/CloudScale-Easy-FTP-$VERSION.zip"
     echo "== dist/CloudScale-Easy-FTP-$VERSION.zip"
     # Feed for organisations that host updates themselves (S3, MinIO, any web server):
