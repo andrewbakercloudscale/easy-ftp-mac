@@ -45,10 +45,12 @@ ditto -x -k "$TMP/easy-ftp.zip" "$TMP/unzipped"
 NEW="$(ls -d "$TMP"/unzipped/*.app | head -1)"
 [ -d "$NEW" ] || stop "The download holds no app. Nothing was installed."
 
-# Only an app signed with the publisher's Apple Developer ID (since 2.6.0), the same check the
-# in-app updater makes.
+# Only an app from the publisher: its Apple Developer ID (2.6.0 on), or the self-signed
+# certificate releases up to 2.5.1 carry. That one goes once 2.6.0 is the latest release.
 PUBLISHER='identifier "consulting.cloudscale.easyftp" and anchor apple generic and certificate 1[field.1.2.840.113635.100.6.2.6] exists and certificate leaf[field.1.2.840.113635.100.6.1.13] exists and certificate leaf[subject.OU] = "6FFVAKTKNB"'
+OLD_PUBLISHER='identifier "consulting.cloudscale.easyftp" and certificate leaf = H"8d7fbbb7fa351e97aebea46f65d73e69c1adab89"'
 codesign --verify --strict --deep -R="$PUBLISHER" "$NEW" 2>/dev/null \
+  || codesign --verify --strict --deep -R="$OLD_PUBLISHER" "$NEW" 2>/dev/null \
   || stop "The download is not signed by the expected publisher. Nothing was installed."
 
 echo "== Installing"
