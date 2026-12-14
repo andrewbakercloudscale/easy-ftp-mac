@@ -16,6 +16,8 @@ curl -fsSL https://raw.githubusercontent.com/andrewbakercloudscale/easy-ftp-mac/
 
 It runs [install.sh](install.sh): downloads the latest release, checks its signature, installs it to Applications and opens it. Run it again any time to update.
 
+**User guide:** [cloudscale.consulting/easy-ftp](https://cloudscale.consulting/easy-ftp/)
+
 **Read the story behind it:** [CloudScale Easy FTP: a free, native Mac SFTP and FTPS client](https://andrewbaker.ninja/2026/12/09/cloudscale-easy-ftp-free-native-mac-sftp-ftps-client/)
 
 ![Dark mode: a UAT tab and a PROD tab, Mac on the left, host on the right, favourite folders under each path bar, Folder Sync on, and the transfer queue](docs/screenshots/hero.png)
