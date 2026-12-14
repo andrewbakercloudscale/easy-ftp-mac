@@ -90,6 +90,9 @@ if [[ "${1:-}" == "--zip" ]]; then
     fi
     ditto -c -k --keepParent "$APP" "dist/CloudScale-Easy-FTP-$VERSION.zip"
     echo "== dist/CloudScale-Easy-FTP-$VERSION.zip"
+    # The same zip under a name that never changes, uploaded to every release beside the versioned
+    # one: the Download buttons link to releases/latest/download/CloudScale-Easy-FTP.zip.
+    cp "dist/CloudScale-Easy-FTP-$VERSION.zip" dist/CloudScale-Easy-FTP.zip
     # Feed for organisations that host updates themselves (S3, MinIO, any web server):
     # upload latest.json and the zip to the same folder. GitHub Releases ignore this file.
     NOTES="${RELEASE_NOTES:-CloudScale Easy FTP $VERSION}"
