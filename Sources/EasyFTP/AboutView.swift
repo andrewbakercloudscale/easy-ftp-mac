@@ -17,6 +17,13 @@ struct AboutView: View {
             Text("Two panes, always: your Mac on the left, your host on the right. SFTP, SCP, FTPS and — only if you insist — FTP.")
                 .multilineTextAlignment(.center).font(.callout)
                 .fixedSize(horizontal: false, vertical: true).frame(width: 380)
+            if ShareApp.available {
+                Button { ShareApp.show() } label: {
+                    Label("Share with a Friend…", systemImage: "square.and.arrow.up")
+                }
+                .buttonStyle(.housePrimary)
+                .help("Send an install message by Messages, Mail, WhatsApp, AirDrop and more")
+            }
 
             UpdateBox()
 

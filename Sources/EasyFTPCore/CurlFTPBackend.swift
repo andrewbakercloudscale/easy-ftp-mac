@@ -162,7 +162,7 @@ final class CurlFTPBackend: RemoteBackend {
         if target.protocolKind.isEncrypted {
             // Both FTPS kinds: a refused PROT P fails the transfer instead of falling back
             // to a cleartext data channel.
-            ccurl_setopt_long(c, CURLOPT_USE_SSL, Int(CURLUSESSL_ALL.rawValue))
+            ccurl_setopt_long(c, CURLOPT_USE_SSL, curlConstant(CURLUSESSL_ALL))
         }
         if target.protocolKind == .ftpsExplicit {
             ccurl_setopt_long(c, CURLOPT_FTPSSLAUTH, Int(CURLFTPAUTH_TLS.rawValue))
@@ -173,7 +173,7 @@ final class CurlFTPBackend: RemoteBackend {
             ccurl_setopt_long(c, CURLOPT_FTP_SSL_CCC, Int(CURLFTPSSL_CCC_NONE.rawValue))
             if let ca = target.customCAPath, !ca.isEmpty { ccurl_setopt_str(c, CURLOPT_CAINFO, ca) }
         } else {
-            ccurl_setopt_long(c, CURLOPT_USE_SSL, Int(CURLUSESSL_NONE.rawValue))
+            ccurl_setopt_long(c, CURLOPT_USE_SSL, curlConstant(CURLUSESSL_NONE))
         }
         errorBuffer[0] = 0
         ccurl_setopt_ptr(c, CURLOPT_ERRORBUFFER, errorBuffer)
@@ -510,3 +510,9 @@ public enum FTPListParser {
                               size: isDir ? nil : Int64(parts[2]), modified: f.date(from: "\(parts[0]) \(parts[1])"))
     }
 }
+
+/// curl's headers declare some options as a C enum in one macOS SDK and as plain integer
+/// macros in the next (CURLUSESSL_* became `Int` with the macOS 27.3 SDK), so the same
+/// source builds against both.
+@inline(__always) func curlConstant<T: BinaryInteger>(_ v: T) -> Int { Int(v) }
+@inline(__always) func curlConstant<T: RawRepresentable>(_ v: T) -> Int where T.RawValue: BinaryInteger { Int(v.rawValue) }

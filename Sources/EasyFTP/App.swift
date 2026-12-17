@@ -205,6 +205,9 @@ struct AppCommands: Commands {
                 openSettings()
             }
             Button("Release Notes") { NSWorkspace.shared.open(Updater.releasesPage) }
+            if ShareApp.available {
+                Button("Share Easy FTP with a Friend…") { ShareApp.show() }
+            }
             Button("Reveal Log Folder") { NSWorkspace.shared.open(Log.directory) }
             Divider()
             Button("About CloudScale Easy FTP") { openWindow(id: "about") }
